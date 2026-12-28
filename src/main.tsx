@@ -50,6 +50,7 @@ function Dashboard({visit,mocks}:{visit:(fn:()=>void)=>void,mocks:()=>void}){
  <select aria-label="Select day" value={index} onChange={e=>engine.go(+e.target.value)}>
  {Array.from({length:365},(_,i)=><option key={i} value={i}>Day {i+1}</option>)}</select>
  <button onClick={()=>engine.go(index+1)}>›</button><button onClick={()=>engine.go(null)}>Today</button></div>
+ <a className="box row" href="/world.html" style={{display:'flex',textDecoration:'none'}}><b>☁️　Hibiki World</b><span>Explore &amp; practise Japanese →</span></a>
  <button className="row" onClick={mocks}><b>模試　Mock A–F</b><span>6 × 102 soal →</span></button>
  <button className="row" onClick={()=>visit(engine.readers)}><b>読解　Reading room</b><span>100 medium · 60 long →</span></button>
  <h2>Daily set</h2>{labels.map((label,i)=><button className="row" key={i} onClick={()=>visit(()=>engine.run(index*5+i))}><b className="icon">{'字語文読聴'[i]}</b><span className="left">{label}</span><b>{['→','✓','↻'][results[i]||0]}</b></button>)}

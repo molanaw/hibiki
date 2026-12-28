@@ -28,3 +28,12 @@ Use Node 24. Run npm ci then npm run dev for local guest practice, npm run build
 ## Source
 
 React components handle dashboard, daily and flashcard questions, mock selection, paper, timer display and results. src/sync.ts integrates Auth and Firestore. public/practice.js retains existing JavaScript scheduling calls, content, study logic, audio, reading room, stats and search. Trusted content markup is embedded. Keep numeric IDs stable. data/ contains reference exports, not the runtime source. Preserve source credits and licenses. Only dist is public on Hosting. The GitHub repository and study material are public, including practice answer keys.
+
+
+## Hibiki World
+
+The optional first-day-at-school experience lives at `/world.html`; open it using the dashboard link. It is an independent Vite entry and its Three.js renderer is dynamically imported only in 3D mode. It does not import the legacy study engine or Firebase. Guest World state uses `hibiki-world:guest:v1` and view preference `hibiki-world:mode:v1` in localStorage; it never reads account/profile keys. No login-specific World save or SRS awards in this release. Return to regular practice with the header link.
+
+Controls: WASD or arrows, Shift to run, Q/R or drag to orbit, E to interact. Hold the on-screen buttons on touch devices. A text view shares the authored quest and progression; reduced motion suppresses bouncy animations. An unsupported/lost WebGL context falls back to that same text view. World restart affects only its own mission.
+
+`npm run test:world` runs isolated quest/geometry tests, builds the two HTML entries and walks through the application in real Chromium (requires Python Playwright + Chromium, as in CI). `npm run test:ci` keeps existing emulator rules and browser sync checks and then runs World checks. See `docs/hibiki-world-implementation.md` for the release checklist, content map, evidence and limitations.

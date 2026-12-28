@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
+import {test} from 'node:test'
+import {transform} from 'esbuild'
+// quest.ts is deliberately pure and has no world-renderer/browser imports.
+const {code} = await transform(await readFile(new URL('../src/world/quest.ts',import.meta.url),'utf8'),{loader:'ts',format:'esm'})
+const q=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'))
+function walk(s,id){
+ const p=q.walkToTarget(s.zone,id)
+ assert.ok(p)
+ assert.equal(q.nearbyTarget(s.zone,p)?.id,id)
+ return {...s,position:p}
+}
+function meet(s,id){return q.interact(walk(s,id),id)}
+test('invalid and older world state recovers; no invalid geometry or premature classroom',()=>{
+ for (const invalid of [null,'oops','{}','{"version":2}']) assert.deepEqual(q.parseSave(invalid),q.initialSave())
+ const bad={version:1,phase:'orientation',zone:'classroom',position:{x:0,z:-9,yaw:0},review:['arrangement','made-up']}
+ const parsed=q.parseSave(JSON.stringify(bad))
+ assert.equal(parsed.zone,'town');assert.ok(q.validPosition(parsed.zone,parsed.position.x,parsed.position.z))
+ assert.deepEqual(parsed.review,['arrangement'])
+ assert.equal(q.STORAGE_KEY,'hibiki-world:guest:v1')
+})
+test('bounds, obstacles and axis movement prevent tunnelling in both zones',()=>{
+ for(const zone of ['town','classroom']){
+  const p=q.SPAWN[zone]
+  for(const [dx,dz] of [[40,0],[-40,0],[0,40],[0,-40],[30,30],[-40,-40]]) {
+   const next=q.movePosition(zone,p,dx,dz)
+   assert.ok(q.validPosition(zone,next.x,next.z))
+  }
+  for(const b of q.MAP[zone].obstacles)assert.equal(q.validPosition(zone,b.x,b.z),false)
+  for(const t of q.MAP[zone].targets)assert.ok(q.walkToTarget(zone,t.id))
+ }
+})
+test('first-day exploration, emotional progression, retry and one completion',()=>{
+ let s=q.initialSave()
+ assert.equal(q.mood(s.phase,'tama'),'calm')
+ assert.equal(q.mood(s.phase,'mame'),'worried')
+ assert.equal(q.interact(s,'door-b').dialogue,undefined)
+ assert.equal(meet(s,'door-b').dialogue,'door-locked')
+ assert.equal(meet(s,'mame').dialogue,undefined)
+ s=meet(s,'tama').save
+ let o=q.answer(s,'tama-intro','other')
+ assert.equal(o.save.phase,'orientation');assert.match(o.feedback,/valid/);assert.deepEqual(o.save.review,['orientation'])
+ o=q.answer(o.save,'tama-intro','yes-school');s=o.save
+ assert.equal(s.phase,'help-mame');assert.equal(q.mood(s.phase,'tama'),'pleased')
+ s=meet(s,'mame').save
+ o=q.answer(s,'mame-help','leave')
+ assert.equal(o.save.phase,'help-mame');assert.equal(q.mood(o.save.phase,'mame'),'worried')
+ o=q.answer(o.save,'mame-help','help');s=o.save
+ assert.equal(s.phase,'find-door');assert.equal(q.mood(s.phase,'mame'),'relieved')
+ assert.equal(o.dialogue,'mame-clue')
+ o=meet(s,'door-a')
+ assert.equal(o.dialogue,'door-a');assert.equal(o.save.phase,'find-door');assert.equal(o.save.zone,'town')
+ assert.ok(o.save.review.includes('directions'))
+ s=q.parseSave(JSON.stringify(o.save));assert.equal(s.phase,'find-door')
+ s=meet(s,'door-b').save
+ assert.equal(s.zone,'classroom');assert.equal(s.phase,'class-comprehension');assert.equal(q.mood(s.phase,'mame'),'happy')
+ assert.equal(meet(s,'mame').dialogue,'mame-after')
+ s=meet(s,'sensei').save
+ o=q.answer(s,'sensei-first','library-ten')
+ assert.equal(o.save.phase,'class-comprehension');assert.equal(q.mood(o.save.phase,'sensei'),'calm')
+ s=q.answer(o.save,'sensei-first','library-nine').save;assert.equal(s.phase,'class-response')
+ o=q.answer(s,'sensei-response','これは別の答えです。',true)
+ assert.equal(o.save.phase,'class-response');assert.match(o.feedback,/cannot be evaluated/)
+ const done=q.answer(o.save,'sensei-response','明日は９時に図書室で集まることになっています。',true)
+ assert.equal(done.save.phase,'complete');assert.equal(q.mood(done.save.phase,'sensei'),'proud')
+ assert.deepEqual(q.answer(done.save,'sensei-response','arranged').save,done.save)
+ assert.deepEqual(q.parseSave(JSON.stringify(done.save)),done.save)
+ s=meet(done.save,'exit').save;assert.equal(s.zone,'town');assert.equal(s.phase,'complete')
+ s=meet(s,'door-b').save;assert.equal(s.zone,'classroom');assert.equal(s.phase,'complete')
+ assert.equal(meet(s,'sensei').dialogue,'sensei-done')
+ assert.deepEqual(q.initialSave(),{version:1,phase:'orientation',zone:'town',position:{x:0,z:9.5,yaw:0},review:[]})
+})
+test('reviewed variants normalize harmless spacing, punctuation and width, not wrong meaning',()=>{
+ for(const reply of ['明日は 九時に 図書室に 集まることになっています。','９時に図書室で集まることになっています！','くじにとしょしつにあつまることになっています']){
+  assert.equal(q.recognizesArrangement(reply),true,reply)
+ }
+ for(const reply of ['十時に図書室に集まることになっています','九時に教室に集まることになっています','九時に図書室に集まりたいです']){
+  assert.equal(q.recognizesArrangement(reply),false,reply)
+ }
+})

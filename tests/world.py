@@ -1,0 +1,182 @@
+"""Browser acceptance checks against the actual built entry points; no Firebase production calls."""
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from functools import partial
+from pathlib import Path
+from threading import Thread
+from playwright.sync_api import sync_playwright
+import os, sys, json, statistics, urllib.parse, time
+
+dist=Path(sys.argv[1] if len(sys.argv)>1 else 'dist').resolve()
+assert (dist/'world.html').exists() and (dist/'index.html').exists()
+class Quiet(SimpleHTTPRequestHandler):
+ def log_message(self,*args): pass
+server=ThreadingHTTPServer(('127.0.0.1',0),partial(Quiet,directory=dist))
+Thread(target=server.serve_forever,daemon=True).start()
+url=f'http://127.0.0.1:{server.server_port}'
+key='hibiki-world:guest:v1'
+def world_state(page):
+ return page.evaluate("(key)=>JSON.parse(localStorage.getItem(key))",key)
+def phase(page,value):
+ page.wait_for_function("([k,v])=>JSON.parse(localStorage.getItem(k))?.phase===v",arg=[key,value])
+def near(page,label):
+ page.wait_for_function("(label)=>document.querySelector('#nearby-name').textContent.includes(label)&&!document.querySelector('#interact').disabled",arg=label,timeout=24000)
+def press_until(page,keys,condition,arg=None):
+ for k in keys: page.keyboard.down(k)
+ try: page.wait_for_function(condition,arg=arg,timeout=45000)
+ except Exception:
+  print('Movement timeout:',keys,world_state(page),page.locator('#nearby-name').inner_text(),page.evaluate('document.activeElement.tagName'),flush=True);raise
+ finally:
+  for k in reversed(keys): page.keyboard.up(k)
+ page.wait_for_timeout(100)
+def near_keys(page,keys,label):
+ press_until(page,keys,"label=>document.querySelector('#nearby-name').textContent.includes(label)&&!document.querySelector('#interact').disabled",label)
+def position_key(page,keyname,condition,num):
+ # Progress is saved at a bounded cadence; poll it rather than assuming a frame rate.
+ press_until(page,['Shift',keyname],f"([k,n])=>{{const p=JSON.parse(localStorage.getItem(k)).position;return p.{condition}n}}",[key,num])
+def click_choice(page,choice):
+ page.locator(f'[data-choice="{choice}"]').click()
+def close(page):
+ page.locator('#continue-dialogue').click()
+def click_interact(page):
+ page.locator('#interact').click()
+ page.locator('#conversation[open]').wait_for()
+def optional_errors(page,issues):
+ page.on('pageerror',lambda e:issues.append(str(e)))
+def core_snapshot(page):
+ return page.evaluate("()=>Object.fromEntries(Object.keys(localStorage).filter(k=>!k.startsWith('hibiki-world:')).map(k=>[k,localStorage.getItem(k)]))")
+def assert_no_world_loaded(requests):
+ assert not any('/assets/world-' in x or '/assets/scene-' in x or '/world.html' in x for x in requests),requests
+with sync_playwright() as p:
+ chromium=p.chromium.launch(executable_path=os.getenv('CHROMIUM'),args=['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader'])
+ try:
+  section=os.getenv('HIBIKI_WORLD_TEST_SECTION','all')
+  if section in ('all','desktop'):
+   ctx=chromium.new_context(viewport={'width':1040,'height':720},reduced_motion='reduce')
+   page=ctx.new_page();page.set_default_timeout(12000);errors=[];optional_errors(page,errors);requests=[]
+   page.on('request',lambda req:requests.append(req.url))
+   page.goto(url+'/')
+   page.locator('header button').first.wait_for()
+   page.get_by_role('link',name='Hibiki World',exact=False).wait_for()
+   assert_no_world_loaded(requests)
+   for expected in ['模試　Mock A–F','読解　Reading room','All 17 types · Review mistakes','Kotoba','Bunpō','Pustaka','Progres & cadangan']:
+    assert page.get_by_text(expected,exact=False).first.is_visible(),expected
+   level=page.locator('#level');level.select_option('4');assert level.input_value()=='4'
+   level.select_option('3');assert level.input_value()=='3';level.select_option('')
+   page.get_by_text('Kotoba',exact=True).first.click();page.locator('.opt').first.click()
+   page.locator('header button').first.click()
+   page.get_by_text('Start practice →').first.click();page.locator('.opt').first.click()
+   page.locator('header button').first.click()
+   page.get_by_text('模試　Mock A–F').click()
+   for name in 'ABCDEF': assert page.get_by_text('Mock '+name,exact=True).is_visible()
+   page.get_by_text('Mock B',exact=True).click()
+   page.evaluate('begin();mark(2);jump(1);mark(3)')
+   deadline=page.evaluate('s.exams.B.until')
+   page.locator('header button').first.click()
+   core=core_snapshot(page);assert 'hibiki-six' in core and deadline
+   assert_no_world_loaded(requests)
+   print('Core dashboard and mock B local state captured',flush=True)
+   # The genuine 3D entry, not a mocked renderer.
+   page.get_by_role('link',name='Hibiki World',exact=False).click()
+   assert page.url.endswith('/world.html')
+   page.locator('canvas.world-canvas').wait_for(timeout=18000)
+   assert any('/assets/scene-' in r for r in requests),'3D chunk not requested'
+   page.locator('canvas').focus()
+   near_keys(page,['w','a'],'Tama')
+   page.keyboard.press('e');page.locator('#conversation[open]').wait_for()
+   click_choice(page,'other');assert 'valid' in page.locator('#dialogue-feedback').inner_text()
+   phase(page,'orientation')
+   click_choice(page,'yes-school');phase(page,'help-mame')
+   assert page.locator('#dialogue-mood').inner_text().lower()=='looks pleased'
+   close(page);page.wait_for_timeout(200)
+   print('Tama real 3D orientation passed',flush=True)
+   # Go down the street, then across to Mame. Actual keys alter saved position.
+   page.locator('canvas').focus()
+   position_key(page,'w','z<=',1.6)
+   near_keys(page,['d'],'Mame')
+   page.keyboard.press('e');page.locator('#conversation[open]').wait_for()
+   assert page.locator('#dialogue-mood').inner_text().lower()=='looks worried'
+   click_choice(page,'leave');phase(page,'help-mame')
+   click_choice(page,'help');phase(page,'find-door')
+   assert '右の教室' in page.locator('#dialogue-jp').inner_text()
+   assert page.locator('#dialogue-mood').inner_text().lower()=='looks relieved'
+   close(page)
+   print('Mame real 3D help and clue passed',flush=True)
+   # Navigate to both actual 3D classroom doors. A wrong spatial choice is recoverable.
+   page.locator('canvas').focus()
+   position_key(page,'w','z<=',-5.45)
+   near_keys(page,['a'],'Classroom A')
+   page.keyboard.press('e');page.locator('#conversation[open]').wait_for()
+   assert '左の教室' in page.locator('#dialogue-jp').inner_text();phase(page,'find-door')
+   close(page);page.wait_for_timeout(200);page.locator('canvas').focus()
+   near_keys(page,['d'],'Classroom B')
+   page.keyboard.press('e');phase(page,'class-comprehension');assert world_state(page)['zone']=='classroom'
+   print('Both classroom doors reached by real 3D movement; wrong door retry and entry passed',flush=True)
+   # Resume in the classroom, then demonstrate the same state in accessible text view.
+   page.reload(wait_until='domcontentloaded',timeout=45000);page.locator('canvas').wait_for(timeout=25000);phase(page,'class-comprehension')
+   page.locator('#mode-text').click();assert not page.locator('canvas').count()
+   page.locator('[data-target="mame"]').click();click_interact(page)
+   assert page.locator('#dialogue-mood').inner_text().lower()=='looks happy';close(page)
+   # Walk back through the exit and return to the classroom center aisle before resuming 3D.
+   page.locator('[data-target="exit"]').click();page.locator('#interact').click();assert world_state(page)['zone']=='town'
+   page.locator('[data-target="door-b"]').click();page.locator('#interact').click();assert world_state(page)['zone']=='classroom'
+   print('Text mode Mame happy transition and classroom exit/re-entry passed',flush=True)
+   page.locator('#mode-3d').click();page.locator('canvas').wait_for(timeout=16000)
+   page.locator('canvas').focus()
+   near_keys(page,['w'],'Mochi-sensei')
+   page.keyboard.press('e');page.locator('#conversation[open]').wait_for()
+   click_choice(page,'library-ten');phase(page,'class-comprehension')
+   click_choice(page,'library-nine');phase(page,'class-response')
+   page.locator('#typed-answer').fill('別の答えです。');page.locator('#typed-form button').click()
+   assert 'cannot be evaluated' in page.locator('#dialogue-feedback').inner_text();phase(page,'class-response')
+   page.locator('#typed-answer').fill('明日は９時に図書室に集まることになっています。')
+   page.locator('#typed-form button').click();phase(page,'complete')
+   assert page.locator('#dialogue-mood').inner_text().lower()=='looks proud'
+   close(page);assert page.locator('#complete-banner').is_visible()
+   assert core_snapshot(page)==core,'World modified regular Hibiki state'
+   page.locator('#mode-text').click();page.reload(wait_until='domcontentloaded',timeout=45000);page.locator('#text-map').wait_for();phase(page,'complete')
+   assert not page.locator('canvas').count(),'text preference not retained'
+   page.locator('[data-target="sensei"]').click();click_interact(page);assert 'お疲れさまでした' in page.locator('#dialogue-jp').inner_text();close(page)
+   page.on('dialog',lambda d:d.accept())
+   page.locator('#restart').click();phase(page,'orientation')
+   assert core_snapshot(page)==core,'World restart modified regular Hibiki state'
+   page.get_by_role('link',name='Regular study',exact=False).first.click()
+   page.locator('header button').first.wait_for()
+   assert page.evaluate('s.exams.B.until')==deadline
+   assert page.evaluate('s.exams.B.answers[0]')==2 and page.evaluate('s.exams.B.answers[1]')==3
+   print('Desktop: core entry/lazy chunks, real keyboard 3D movement & interactions, authored retry, classroom, all three moods, resume/replay, regular storage and mock timer isolation OK',flush=True)
+   assert not errors,errors
+   ctx.close()
+
+  if section in ('all','fallback'):
+   # Device-independent WebGL-unavailable fallback. It must be playable rather than a failure screen.
+   ctx=chromium.new_context(viewport={'width':390,'height':844},has_touch=True,is_mobile=True)
+   ctx.add_init_script("""const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){if(type==='webgl2'||type==='webgl'||type==='experimental-webgl')return null;return original.call(this,type,...args)}""")
+   page=ctx.new_page();page.set_default_timeout(12000);issues=[];optional_errors(page,issues)
+   page.goto(url+'/world.html');page.locator('#text-map').wait_for(timeout=16000)
+   assert 'same adventure' in page.locator('#notice').inner_text()
+   for target,choice in [('tama','yes-school'),('mame','help')]:
+    page.locator(f'[data-target="{target}"]').click();click_interact(page);click_choice(page,choice);close(page)
+   page.locator('[data-target="door-b"]').click();page.locator('#interact').click()
+   page.locator('[data-target="sensei"]').click();click_interact(page)
+   click_choice(page,'library-nine');click_choice(page,'arranged');close(page);phase(page,'complete')
+   assert page.locator('#complete-banner').is_visible();assert not issues,issues;ctx.close()
+   print('WebGL-unavailable mobile: complete accessible text mission OK',flush=True)
+
+  if section in ('all','touch'):
+   ctx=chromium.new_context(viewport={'width':390,'height':844},has_touch=True,is_mobile=True,reduced_motion='reduce')
+   page=ctx.new_page();page.set_default_timeout(12000);issues=[];optional_errors(page,issues)
+   page.goto(url+'/world.html');page.locator('canvas').wait_for(timeout=16000)
+   assert page.locator('#reduce-motion').is_checked()
+   assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth+2')
+   # Real touch events (not JS invocation of the engine) hold the down-screen forward pad.
+   pad=page.locator('[data-control="forward"]');pad.scroll_into_view_if_needed();r=pad.bounding_box();assert r
+   cdp=ctx.new_cdp_session(page);point={'x':r['x']+r['width']/2,'y':r['y']+r['height']/2}
+   cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[point]})
+   try: page.wait_for_function("k=>JSON.parse(localStorage.getItem(k)).position.z<9.2",arg=key,timeout=18000)
+   finally: cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+   page.wait_for_timeout(1100);a=world_state(page)['position'];page.wait_for_timeout(1100);b=world_state(page)['position']
+   assert a==b,'touch movement remained stuck after release'
+   page.locator('#mode-text').tap(timeout=35000);page.locator('#text-map').wait_for(timeout=25000);assert not page.locator('canvas').count()
+   assert not issues,issues
+   ctx.close();print('Mobile: real touch hold/release, reduced motion, narrow viewport and renderer disposal OK',flush=True)
+ finally: chromium.close();server.shutdown()
