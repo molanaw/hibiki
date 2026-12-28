@@ -118,6 +118,7 @@ dialog::backdrop{background:#254d4b80;backdrop-filter:blur(3px)}
 .typed-row{display:flex;gap:5px;margin:5px 0}
 .typed-row input{width:100%;min-width:0;border:1px solid #c7d5c6;border-radius:11px;padding:10px;background:white;font-size:16px}
 .typed-row button{white-space:nowrap;background:#e6efdc}
+.dialogue-feedback{scroll-margin-block:16px}
 .dialogue-feedback:not(:empty){background:#e8f1fa;color:#3b5868;border-radius:11px;padding:10px;font-size:13px;margin:9px 0}
 #continue-dialogue{width:100%;margin-top:5px}
 @media(max-width:840px){

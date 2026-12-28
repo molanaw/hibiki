@@ -89,7 +89,13 @@ def rainy_day(page,touch=False):
  def retry(choice,hint):
   choose(choice)
   assert hint in page.locator('#dialogue-feedback').inner_text()
-  assert page.evaluate("""()=>{const d=document.querySelector('dialog'),r=d.getBoundingClientRect(),f=document.activeElement,b=f.getBoundingClientRect();return f.id==='dialogue-feedback'&&b.top>=r.top&&b.bottom<=r.bottom}""")
+  bounds=page.evaluate("""()=>{
+   const panel=document.querySelector('#conversation').getBoundingClientRect()
+   const focus=document.activeElement.getBoundingClientRect()
+   return {id:document.activeElement.id,above:focus.top-panel.top,below:panel.bottom-focus.bottom}
+  }""")
+  # Leave room for the focus outline even when browser scroll offsets round.
+  assert bounds['id']=='dialogue-feedback' and min(bounds['above'],bounds['below'])>=12,(page.viewport_size,choice,bounds)
  act('#lesson-start');check('Class B','happy')
  choose('seat');check('01','calm')
  act('#aid summary');retry('schedule','timetable')
@@ -546,7 +552,12 @@ with sync_playwright() as p:
    page.locator('[data-target="door-b"]').click();page.locator('#interact').click()
    page.locator('[data-target="sensei"]').click();click_interact(page)
    click_choice(page,'library-nine');click_choice(page,'arranged');close(page);phase(page,'complete')
-   assert page.locator('#complete-banner').is_visible();saved=world_state(page);click_interact(page);rainy_day(page,True);page.locator('#optional-chat').click()
+   assert page.locator('#complete-banner').is_visible();saved=world_state(page);click_interact(page)
+   # Fractional dialog heights can round a nearest-edge scroll past the panel.
+   for width,height in [(390,797),(390,796),(390,795),(320,568),(390,844)]:
+    page.set_viewport_size({'width':width,'height':height})
+    rainy_day(page,True)
+   page.locator('#optional-chat').click()
    assert page.locator('#listen-jp').is_disabled() and 'unavailable' in page.locator('#speech-status').inner_text()
    assert not page.locator('#dialogue-jp').is_visible() and not page.locator('#dialogue-options').is_visible()
    page.locator('#reveal-transcript').click();assert page.locator('#dialogue-jp').is_visible()
