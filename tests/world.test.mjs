@@ -69,7 +69,7 @@ test('first-day exploration, emotional progression, retry and one completion',()
  s=meet(done.save,'exit').save;assert.equal(s.zone,'town');assert.equal(s.phase,'complete')
  s=meet(s,'door-b').save;assert.equal(s.zone,'classroom');assert.equal(s.phase,'complete')
  assert.equal(meet(s,'sensei').dialogue,'sensei-done')
- assert.deepEqual(q.initialSave(),{version:1,phase:'orientation',zone:'town',position:{x:0,z:9.5,yaw:0},review:[]})
+ assert.deepEqual(q.initialSave(),{version:1,phase:'orientation',zone:'town',position:{x:0,z:6.4,yaw:0},review:[]})
 })
 test('reviewed variants normalize harmless spacing, punctuation and width, not wrong meaning',()=>{
  for(const reply of ['明日は 九時に 図書室に 集まることになっています。','９時に図書室で集まることになっています！','くじにとしょしつにあつまることになっています']){
@@ -78,4 +78,21 @@ test('reviewed variants normalize harmless spacing, punctuation and width, not w
  for(const reply of ['十時に図書室に集まることになっています','九時に教室に集まることになっています','九時に図書室に集まりたいです']){
   assert.equal(q.recognizesArrangement(reply),false,reply)
  }
+})
+
+test('follow camera clears the station canopy and other tall structures',()=>{
+ const initial=q.SPAWN.town
+ assert.equal(q.cameraSightClear('town',[0,.88,9.5],[0,4.6,15.7]),false,'the old default ray was blocked')
+ for(const zone of ['town','classroom']){
+  for(let x=-10;x<=10;x+=.5)for(let z=-10;z<=12;z+=.5){
+   if(!q.validPosition(zone,x,z))continue
+   for(let orbit=0;orbit<Math.PI*2;orbit+=Math.PI/4){
+    const p={x,z,yaw:orbit},cam=q.cameraFor(zone,p,orbit)
+    assert.ok(q.cameraPlayerClear(zone,p,cam),'blocked camera '+JSON.stringify({zone,p,cam}))
+   }
+  }
+ }
+ const opening=q.cameraFor('town',initial,0)
+ assert.ok(q.cameraPlayerClear('town',initial,opening))
+ assert.ok(q.cameraOpenSide('town',opening),'initial camera must stay in front of the station canopy')
 })

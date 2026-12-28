@@ -4,7 +4,7 @@
 
 ### Hibiki World — First day at school
 - Add an opt-in, separate `/world.html` adventure reached from the existing dashboard; regular study remains unchanged.
-- Original 3D procedural mascots Haru, Tama, Mame and Mochi-sensei, a station/schoolyard/classroom, third-person keyboard and touch movement, collision and camera controls, and a text-view alternative.
+- Original 3D procedural mascots Haru, Tama, Mame and Mochi-sensei, a station/schoolyard/classroom, third-person keyboard and touch movement, solid scenery collision and obstruction-aware follow camera, and a text-view alternative.
 - Authored Japanese information-gap mission, visibly changing NPC moods, supportive branching retries, an N3 arrangement-expression lesson, optional reading/EN/ID explanations and a separate review journal.
 - World-only guest progress, repeatable completion and explicit World restart. No updates to core SRS/mock history, Firebase/Auth/rules, DNS, or existing study data.
 - Pin Three.js for the lazy renderer and preserve its MIT license. Add world state and real-browser regression tests, including core entry/lazy assets, isolated storage and mock timer, reload/replay, fallback and touch.

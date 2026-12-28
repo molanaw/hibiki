@@ -172,7 +172,8 @@ with sync_playwright() as p:
    pad=page.locator('[data-control="forward"]');pad.scroll_into_view_if_needed();r=pad.bounding_box();assert r
    cdp=ctx.new_cdp_session(page);point={'x':r['x']+r['width']/2,'y':r['y']+r['height']/2}
    cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[point]})
-   try: page.wait_for_function("k=>JSON.parse(localStorage.getItem(k)).position.z<9.2",arg=key,timeout=18000)
+   start_z=world_state(page)['position']['z']
+   try: page.wait_for_function("([k,z])=>JSON.parse(localStorage.getItem(k)).position.z<z-.3",arg=[key,start_z],timeout=18000)
    finally: cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
    page.wait_for_timeout(1100);a=world_state(page)['position'];page.wait_for_timeout(1100);b=world_state(page)['position']
    assert a==b,'touch movement remained stuck after release'

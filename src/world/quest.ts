@@ -14,7 +14,7 @@ export type ReviewKey = 'orientation' | 'help' | 'directions' | 'comprehension' 
 const reviewKeys: ReviewKey[] = ['orientation', 'help', 'directions', 'comprehension', 'arrangement']
 
 export const SPAWN: Record<Zone, Position> = {
- town: {x: 0, z: 9.5, yaw: 0}, classroom: {x: 0, z: 4.2, yaw: 0},
+ town: {x: 0, z: 6.4, yaw: 0}, classroom: {x: 0, z: 4.2, yaw: 0},
 }
 export const initialSave = (): WorldSave => ({
  version: 1, phase: 'orientation', zone: 'town', position: {...SPAWN.town}, review: [],
@@ -50,10 +50,10 @@ export const MAP: Record<Zone, {bounds: Box; obstacles: Box[]; targets: TargetPo
    {x:-4.9,z:4.6,w:.24,d:6.94}, {x:4.9,z:4.6,w:.24,d:6.94}, // rails and posts
    ...[[-9.0,8.7],[9.0,8.8],[-9.2,-7.8],[9.2,-7.9]].map(([x,z])=>({x,z,w:.42,d:.42})), // tree trunks
    {x:-3,z:4.33,w:.16,d:.16}, // signpost
-   {x:-2.5,z:7.0,w:.85,d:.85}, {x:2.8,z:.4,w:.85,d:.85}, // mascots
+   {x:-2.3,z:5.8,w:.85,d:.85}, {x:2.8,z:.4,w:.85,d:.85}, // mascots
   ],
   targets:[
-   {id:'tama',label:'Tama · station attendant',x:-2.5,z:7,radius:1.95},
+   {id:'tama',label:'Tama · station attendant',x:-2.3,z:5.8,radius:1.95},
    {id:'mame',label:'Mame · fellow student',x:2.8,z:.4,radius:1.95},
    {id:'door-a',label:'Classroom A · left door',x:-2.8,z:-6.55,radius:1.75},
    {id:'door-b',label:'Classroom B · right door',x:2.8,z:-6.55,radius:1.75},
@@ -73,6 +73,62 @@ export const MAP: Record<Zone, {bounds: Box; obstacles: Box[]; targets: TargetPo
    {id:'exit',label:'Schoolyard · exit',x:0,z:5.3,radius:1.7},
   ],
  },
+}
+export type Point3 = [number,number,number]
+type Occluder = {min:Point3;max:Point3}
+const CAMERA_OCCLUDERS:Record<Zone,Occluder[]> = {
+ town:[
+  {min:[-4.65,2.85,10.425],max:[4.65,3.05,13.075]}, // station canopy
+  {min:[-4.5,.1,12.71],max:[4.5,2.7,12.89]}, // station back wall
+  ...[-4.1,-1.4,1.4,4.1].map(x=>({min:[x-.11,0,10.705] as Point3,max:[x+.11,2.76,10.935] as Point3})),
+  {min:[-5.8,0,-11.25],max:[5.8,3.35,-8.15]}, // school body
+  {min:[-6.2,3.29,-11.88],max:[6.2,4.25,-7.75]}, // school roof
+ ],
+ classroom:[{min:[-6.05,0,-6.07],max:[6.05,2.8,-5.87]}],
+}
+/** Segment / AABB slab test; no camera path may look through a solid structure. */
+export function cameraSightClear(zone:Zone,from:Point3,to:Point3):boolean {
+ return !CAMERA_OCCLUDERS[zone].some(box=>{
+  let lo=0,hi=1
+  for(let i=0;i<3;i++){
+   const d=to[i]-from[i]
+   if(Math.abs(d)<1e-7){if(from[i]<box.min[i]||from[i]>box.max[i])return false;continue}
+   let a=(box.min[i]-from[i])/d,b=(box.max[i]-from[i])/d
+   if(a>b)[a,b]=[b,a]
+   lo=Math.max(lo,a);hi=Math.min(hi,b)
+   if(lo>hi)return false
+  }
+  return lo<=hi
+ })
+}
+export function cameraPlayerClear(zone:Zone,p:Position,to:Point3):boolean {
+ return [.17,.88,1.33].every(y=>cameraSightClear(zone,[p.x,y,p.z],to))
+}
+export function cameraOpenSide(zone:Zone,to:Point3):boolean {
+ // Do not put the camera above or beyond a major roof even if the center
+ // sightline clears it: a foreground roof would still occupy the screen.
+ return zone==='town'?
+  !(Math.abs(to[0])<4.85&&to[2]>10.25)&&!(Math.abs(to[0])<6.32&&to[2]<-7.7):
+  to[2]>-5.72
+}
+export function cameraFor(zone:Zone,p:Position,orbit:number):Point3 {
+ const candidate=(d:number,h:number):Point3=>[p.x+Math.sin(orbit)*d,h,p.z+Math.cos(orbit)*d]
+ const acceptable=(view:Point3)=>cameraOpenSide(zone,view)&&cameraPlayerClear(zone,p,view)
+ // Keep the usual 6.2m follow camera. When a facade/canopy is behind Haru,
+ // smoothly zoom the camera shorter on the open side, not above the roof.
+ for(const d of [6.2,5.4,4.6,3.8,3.0,2.4,1.8,1.2,.65,.2]){
+  const view=candidate(d,.88+Math.max(1.65,d*.6));if(acceptable(view))return view
+ }
+ // At an edge, choose a nearby lateral view. If no horizontally open
+ // candidate exists, a higher sightline is the last resort.
+ for(const d of [1.1,.7,.35,.08])for(const yaw of [orbit+Math.PI,orbit+Math.PI/2,orbit-Math.PI/2]){
+  const view:Point3=[p.x+Math.sin(yaw)*d,3.25,p.z+Math.cos(yaw)*d]
+  if(acceptable(view))return view
+ }
+ for(const h of [4.6,5.8,7.2,8.8])for(const d of [6.2,3.2,1.2,.35]){
+  const view=candidate(d,h);if(cameraPlayerClear(zone,p,view))return view
+ }
+ return candidate(-.02,3.0)
 }
 export const PLAYER_RADIUS = .38
 export function validPosition(zone: Zone, x: number, z: number): boolean {

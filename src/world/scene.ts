@@ -1,7 +1,7 @@
 /** Original procedural mascot and neighborhood geometry; no external assets. */
 import * as THREE from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
-import {MAP, movePosition, nearbyTarget, mood, type Mood, type Position, type WorldSave, type Zone, type TargetPoint} from './quest'
+import {MAP, movePosition, nearbyTarget, mood, cameraFor, cameraPlayerClear, cameraOpenSide, type Mood, type Position, type WorldSave, type Zone, type TargetPoint} from './quest'
 
 type Control = 'forward'|'backward'|'left'|'right'|'run'
 type Callbacks = {
@@ -210,12 +210,13 @@ function makeMascot(p:THREE.Group,kind:Rig['kind'],x:number,z:number,rotation:nu
  const mouth=orb(body,.042,ink,0,.70,-.49,.9,1.3,.48)
  frown.visible=false;mouth.visible=false
  if(kind==='haru'){
-  box(body,.60,.60,.33,access,0,.74,.45)
-  orb(body,.14,access,0,1.07,.45,.82,.55,.8)
+  orb(body,.29,access,0,.72,.48,1,1.10,.72)
+  orb(body,.14,access,0,.995,.48,.82,.42,.7)
+  orb(body,.17,material(0x52a0a0),0,.64,.665,.95,.64,.30)
   for(const x of [-.31,.31])box(body,.075,.45,.07,access,x,.72,-.39)
  }else if(kind==='mame'){
-  box(body,.47,.66,.39,access,0,.72,.46)
-  box(body,.24,.23,.08,material(0xffe3aa),0,.67,.68)
+  orb(body,.27,access,0,.72,.46,.92,1.2,.8)
+  orb(body,.14,material(0xffe3aa),0,.65,.65,.9,.65,.35)
   for(const x of [-.26,.26])box(body,.068,.37,.065,access,x,.62,-.39)
  }else if(kind==='tama'){
   box(body,.34,.28,.13,access,0,.57,-.47)
@@ -319,8 +320,8 @@ export class WorldScene {
   container.replaceChildren(this.canvas)
   this.scene.background=new THREE.Color(0xe0f0e6)
   this.scene.fog=new THREE.Fog(0xe0f0e6,18,48)
-  this.scene.add(new THREE.HemisphereLight(0xfff5df,0x8ca99a,2.3))
-  const sun=new THREE.DirectionalLight(0xffe8ce,2.7);sun.position.set(-6,12,7);this.scene.add(sun)
+  this.scene.add(new THREE.HemisphereLight(0xfff5df,0x8ca99a,1.8))
+  const sun=new THREE.DirectionalLight(0xffe8ce,1.9);sun.position.set(-6,12,7);this.scene.add(sun)
   this.scene.add(this.group)
   this.buildZone(save.zone)
   this.resizeObserver=new ResizeObserver(this.resize);this.resizeObserver.observe(container);this.resize()
@@ -347,7 +348,7 @@ export class WorldScene {
  private buildZone(zone:Zone){
   disposeGroup(this.group);this.group.clear();this.npcs=[]
   if(zone==='town'){
-   town(this.group);batchLandscape(this.group);this.npcs.push(makeMascot(this.group,'tama',-2.5,7,Math.PI),makeMascot(this.group,'mame',2.8,.4,Math.PI))
+   town(this.group);batchLandscape(this.group);this.npcs.push(makeMascot(this.group,'tama',-2.3,5.8,Math.PI),makeMascot(this.group,'mame',2.8,.4,Math.PI))
   }else{
    classroom(this.group);batchLandscape(this.group);this.npcs.push(makeMascot(this.group,'sensei',0,-3.2,Math.PI),makeMascot(this.group,'mame',4.25,3.8,Math.PI))
   }
@@ -373,14 +374,13 @@ export class WorldScene {
  }
  private updateCamera(snap=false){
   const {position}=this.save
-  const d=6.2, height=4.6
-  this.desiredCamera.set(position.x+Math.sin(this.cameraYaw)*d,height,position.z+Math.cos(this.cameraYaw)*d)
-  // Do not let the orbit camera cut through the school facade or classroom back wall.
-  if(this.save.zone==='town' && this.desiredCamera.z < -7.86 && Math.abs(this.desiredCamera.x) < 6.4) this.desiredCamera.z=-7.7
-  if(this.save.zone==='classroom' && this.desiredCamera.z < -5.67) this.desiredCamera.z=-5.53
   this.cameraTarget.set(position.x,.88,position.z)
+  this.desiredCamera.set(...cameraFor(this.save.zone,position,this.cameraYaw))
   if(snap||this.reduced)this.camera.position.copy(this.desiredCamera)
   else this.camera.position.lerp(this.desiredCamera,.18)
+  // Smooth interpolation must not carry the camera back through a rooftop.
+  const current: [number,number,number]=[this.camera.position.x,this.camera.position.y,this.camera.position.z]
+  if(!cameraPlayerClear(this.save.zone,position,current)||(!cameraOpenSide(this.save.zone,current)&&cameraOpenSide(this.save.zone,[this.desiredCamera.x,this.desiredCamera.y,this.desiredCamera.z]))) this.camera.position.copy(this.desiredCamera)
   this.camera.lookAt(this.cameraTarget)
  }
  private frame=(now:number)=>{
