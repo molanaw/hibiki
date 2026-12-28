@@ -1,12 +1,12 @@
-# Hibiki World — Product Requirements (draft v0.1)
+# Hibiki World — Product Requirements (draft v0.2)
 
-**Status:** Proposed for product-owner review. Not an implementation commitment.
+**Status:** Balanced life-sim direction and cute original character style selected by product owner. Detailed mechanics and first implementation slice remain a design proposal under review.
 **Product:** Hibiki (existing Japanese N3 practice and N4 review).
 **Design principle:** A real game in which understanding Japanese changes what the player can do, rather than a quiz with a 3D background.
 
 ## 1. Vision and experience
 
-Hibiki World is a single-player, third-person explorable Japanese neighborhood. The player arrives as a student, learns to find their way, meets recurring characters, and attends short classes. Language is the tool for accomplishing things. Existing Hibiki study remains available in its current form; World is an optional practice mode, not a replacement.
+Hibiki World is a single-player, third-person cozy Japanese life-sim RPG set in an explorable neighborhood. The player arrives as a student, learns to find their way, meets recurring characters, and attends short classes. Language is the tool for accomplishing things. Existing Hibiki study remains available in its current form; World is an optional practice mode, not a replacement. The existing dashboard, flashcards, daily practice, tests and N3/N4 learning paths remain fully available; no existing feature may be removed to make room for World.
 
 A session has a beginning, purpose, and payoff:
 1. Receive a small real-life mission at the station.
@@ -17,6 +17,49 @@ A session has a beginning, purpose, and payoff:
 6. Review a missed expression later; progress opens new missions, not just points.
 
 A student who asks the right question should be able to use the answer, not be forced through a menu of unrelated quizzes. A wrong answer causes a recoverable misunderstanding, never a loss of study progress. The game should be rewarding even without streaks or currency.
+
+## 1.1 Creative direction — a living pocket-sized Japan
+
+**Fantasy:** You are a little exchange student arriving in a fictional, welcoming Japanese town. The school is a familiar home base, not the whole game. A compact, dense world with distinct places and characters is more valuable than an enormous empty map. Exploring should make the learner feel curious and relaxed, even on days when they do not want a formal study session.
+
+**Design pillars:** (1) cozy exploration with real spatial interactions; (2) meaningful Japanese conversations that affect the world; (3) classrooms and personal progress, tied together through story. The owner selected the balanced combination; neither lessons nor NPC chat may displace the others.
+
+### The inhabitants
+
+Every resident is an original, expressive, nonhuman chubby mascot. Art direction is soft 3D cloud/mochi-inspired creatures: rounded plush silhouettes, two expressive eyes, tiny limbs/feet, squishy proportions, gentle color palettes and small identifiable accessories. No generic human stock avatars, licensed mascot replicas or copied designs.
+
+Proposed character concepts (names and visual details are creative working proposals):
+- **Haru, the player:** a puffy ivory cloud-shaped creature with a little backpack and stubby feet; cozy bounce with each step.
+- **Mame, a fellow student:** a mint bean-shaped round little creature with an oversized school bag; curious tilt and happy hop.
+- **Mochi-sensei:** a round lavender marshmallow-like teacher with tiny round glasses and a miniature chalkboard pointer; gentle nod, encouraging clap.
+- **Poko, the shopkeeper:** a peach-colored pear-shaped puff with an apron; warm wave and small surprised bounce.
+
+Recognizable silhouettes and accessories help identify roles without relying only on color. The player and NPCs have an original shared visual language, but distinct personalities. Key mood animations: idle breathing, walk/waddle, sprint/comedic bounce, greeting, thinking, pleased, confused, and celebration. Camera framing should make the anatomy read as chubby and cute from behind and in dialogue close-up. Use expressive animation rather than photorealism or complex facial rigs; start with lightweight original geometries/materials and replace with original licensed/created meshes only when useful. Keep asset provenance.
+
+The town resembles a handcrafted miniature diorama: rounded buildings, pastel but high-contrast readable signs, soft lighting, clean sidewalks, schoolyard, tiny garden, comfortable ambient animation. Japanese signage is actual reviewed text, not a decorative glyph texture. Key interactions have explicit text/visual cues and reduced-motion alternatives. Mood is cheerful and cozy, not childish or distracting.
+
+### Core game loop and world systems
+
+| System | Rule and experience |
+| --- | --- |
+| Movement | Third-person walking, running and gentle camera control. Player explores rather than teleporting between quiz cards. Objects and NPCs have an interaction radius and visible prompt. |
+| Day and routines | A virtual day follows quest state rather than requiring attendance at a real-world time. Classroom slots and NPC routines add life; missed events remain replayable. No punishment for skipped study days. |
+| Conversations | NPCs have roles, memories of completed missions and authored branches. The player uses Japanese to learn a clue, ask a favor, understand a request or negotiate a choice. A reply affects what the resident says or does. |
+| Environmental puzzles | Read a sign, follow directions, choose a menu item, find a classroom, or work out an announced schedule. The clue matters to an actual spatial/object interaction; no arbitrary quiz wall. |
+| Classroom | Enter a real classroom in the world, sit/participate, get an explanation, then solve a contextual mission applying the learning objective. Class replay remains available. |
+| Relationships/story | Small recurring character arcs, optional errands and celebrations. Unlock stories and districts through mission completion and demonstrated learning, not repeat-click farming or a mandatory streak. Cosmetic rewards can be proposed later. |
+| Learning evidence | Distinguish mission completion/game progress from measured language mastery. Offer optional recall and existing practice links, with no unsupported writes into existing SRS records. |
+| Comfort | No combat, gambling, punitive energy timer, required purchases or social pressure. Failure is an opportunity to try again; a session can end and resume. |
+
+### An example session
+
+The player walks to school to meet Mame. The teacher gives a short explanation of a polite request, then asks them to pick up an item at a konbini. The NPC supplies a Japanese direction or an instruction for finding the item. The player must use that information to locate and interact with the right shelf, make an appropriate request, and return to class. A misunderstanding triggers a helpful clue and retry. Mame remembers the completed mission and has a new line the next time they meet. Later the same expression appears in a different conversation or a recall opportunity, testing transfer rather than memorizing a single script.
+
+The first vertical slice remains smaller than this full loop: station → school → classroom, with one complete information-gap task. The convenience store and deeper character arcs are the next natural expansion, not part of the first code PR.
+
+### Conversation roadmap
+
+Begin with authored, reviewable Japanese interactions, choices and limited typed variants so the experience actually teaches correctly. Add more open-ended typed NPC conversation only after testing objective completion and correction accuracy. Long-term optional generative NPC and voice support can make the town feel more alive; the teacher's learning rubric stays grounded in reviewed material and correctness is not entrusted to unconstrained generation. Define accessible text alternatives, budget, privacy consent, latency limits, hallucination evaluation and service failure fallback before integrating any paid or remote AI/speech service. Never block normal Hibiki if that service is unavailable.
 
 ## 2. First playable vertical slice — "First day at school"
 
@@ -72,6 +115,8 @@ Verified starting point: React + TypeScript + Vite, Firebase Hosting/Auth/Firest
 
 ## 6. Acceptance criteria for Gate B
 
+**Core functionality is nonnegotiable.** Record the regression checklist for each PR: existing dashboard and daily practice; flashcards/SRS; N3 and N4 content/navigation; all six mock states, answers, timers/deadlines and results; reading and audio workflows; stats/search; backups/import; guest versus signed-in profiles and multi-device sync. Verify the relevant paths with automated tests and the rest through targeted browser regression checks as appropriate. Do not infer coverage from an existing green CI job alone.
+
 | ID | Scenario | Expected observable result |
 | --- | --- | --- |
 | H-01 | Enter World, explore, return to Hibiki | Existing study functions remain available; no world runtime or canvas left running outside World |
@@ -83,6 +128,7 @@ Verified starting point: React + TypeScript + Vite, Firebase Hosting/Auth/Firest
 | H-07 | Unsupported WebGL, reduced motion, keyboard navigation | Equivalent accessible text quest and meaningful progress; no blocked access to core study |
 | H-08 | Guest vs signed-in study | World does not expose another profile's data, modify core card IDs or reset mock timers; existing tests pass |
 | H-09 | Production release | CI matches the exact reviewed commit; custom and default hosts match deployed build; no unrelated infrastructure change |
+| H-10 | Character and world art | Original chubby mascot silhouettes are distinguishable by shape/accessory, expressive animation reflects dialogue state, readable Japanese environmental signs, and controls remain usable on desktop/mobile |
 
 ## 7. Agentic delivery operating agreement
 
@@ -104,4 +150,4 @@ PR workflow:
 
 ## 8. Decisions proposed for product-owner review
 
-Recommendation: adopt the school/neighborhood vertical slice, authored dialogue first, and preserve the full normal study mode. The owner may choose a different setting/story or conversation priority before implementation. Art direction is stylized and readable rather than expensive photorealism; final controls, avatar, NPC names, content pack and performance reference device will be specified in the first slice.
+Confirmed direction: balanced cozy life-sim, cute chubby original 3D mascot characters, and strict preservation of all existing Hibiki study functionality. Recommended first implementation: the school/neighborhood vertical slice, authored Japanese dialogue and one classroom mission. Final visual concept, conversation priorities, character designs, content pack and performance reference device remain open until the concept is approved; no implementation or merge during refinement.
