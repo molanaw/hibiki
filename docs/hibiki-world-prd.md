@@ -1,6 +1,6 @@
-# Hibiki World — Product Requirements (draft v0.3)
+# Hibiki World — Product Requirements (approved v0.3)
 
-**Status:** Product owner selected balanced cozy life-sim, cute original mascot art, authored Japanese conversations for the first release, and dynamic emotional personalities. First implementation slice and remaining detailed choices are under concept review.
+**Status:** Product-owner-approved concept baseline (2026-12-28). Begin incremental first playable implementation under the PR/independent QA/CI gates below. The owner selected balanced cozy life-sim, cute original mascot art, authored Japanese conversations, dynamic emotional personalities, and strict preservation of all existing study features. Later roadmap gates remain future work.
 **Product:** Hibiki (existing Japanese N3 practice and N4 review).
 **Design principle:** A real game in which understanding Japanese changes what the player can do, rather than a quiz with a 3D background.
 
@@ -177,6 +177,6 @@ PR workflow:
 
 **Changelog convention:** each agreed PR records changed behavior and any relevant migration/rollback notes. Document-only changes are identified as such. Release/QA claims are written only after verified.
 
-## 8. Decisions proposed for product-owner review
+## 8. Approved product direction and implementation boundaries
 
-Confirmed direction: balanced cozy life-sim, cute chubby original 3D mascot characters with distinct and dynamic personalities/emotions, authored Japanese conversations first, and strict preservation of all existing Hibiki study functionality. Recommended first implementation: the school/neighborhood vertical slice with one classroom mission and an emotional NPC arc. Default session proposal: a suggested class/quest agenda gives purpose but free exploration is always possible; the virtual day advances with story/mission state, not a real-world obligation. Final art details, content pack and performance reference device remain open until the concept is approved; no implementation or merge during refinement.
+Confirmed direction: balanced cozy life-sim, cute chubby original 3D mascot characters with distinct and dynamic personalities/emotions, authored Japanese conversations first, and strict preservation of all existing Hibiki study functionality. Approved first implementation: the school/neighborhood vertical slice with one classroom mission and an emotional NPC arc. Default session proposal: a suggested class/quest agenda gives purpose but free exploration is always possible; the virtual day advances with story/mission state, not a real-world obligation. The concept is now locked. Final art details, specific reviewed content, and the reference performance device are implementation decisions within this approved scope. Resolve material changes to product, spending, data or infrastructure with the owner; otherwise proceed through small feature PRs and independent QA. This approval does not waive any QA/release gate.
