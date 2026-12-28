@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+node --test tests/study.test.mjs
 node rules.test.mjs
 temp=$(mktemp -d "$PWD/.test-XXXXXX")
 trap 'rm -rf "$temp"' EXIT
@@ -24,3 +25,4 @@ node_modules/.bin/vite build "$temp" --outDir test-dist
 
 # Production guest-mode World checks are separate from the simulated identity.
 npm run test:world
+python3 tests/study.py

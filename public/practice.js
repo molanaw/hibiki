@@ -12,12 +12,57 @@ let key="hibiki-six",s=JSON.parse(localStorage.getItem(key)||localStorage.getIte
 function save(){window.syncStudy?.();try{localStorage.setItem(key,JSON.stringify(s))}catch{alert('Penyimpanan penuh. Ekspor progres.')}}
 function today(){day=new Date().toLocaleDateString('sv-SE');j=s.days[day]??={new:[0,0],total:0,tests:{}}}
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;'),shuffle=a=>{for(let i=a.length-1;i;i--){let r=Math.floor(Math.random()*(i+1));[a[r],a[i]]=[a[i],a[r]]}return a},match=x=>!s.level||x[0]==s.level
-function list(k,extra=false){
-let due=[],fresh=[[],[]]
-D.forEach((x,i)=>{if(x[1]!=k||!match(x))return;let c=s.cards[i];if(c){if(Date.parse(c.due)<=Date.now())due.push(i)}else fresh[x[0]-3].push(i)})
-let a=[],n=extra?5:[10,2][k]-j.new[k]
-while(a.length<n&&(fresh[0].length||fresh[1].length)){let r=a.length%2;a.push(fresh[r].shift()??fresh[1-r].shift())}
-return due.sort((a,b)=>Date.parse(s.cards[a].due)-Date.parse(s.cards[b].due)).concat(a)}
+// Fixed positions include learned cards so an unfinished block never slides forward.
+function studyQueue(deck,cards,level,k,used,extra,now,random){
+ const due=[],fresh=[[],[]],positions=[0,0]
+ const limit=extra?5:[10,2][k]-used
+ deck.forEach(([l,kind],id)=>{
+   if(kind!=k||(level&&l!=level))return
+   const side=l-3,block=Math.floor(positions[side]++/10)
+   const saved=cards[id]
+   if(saved){
+     const time=Date.parse(saved.due)
+     if(time<=now)due.push({id,time})
+   }else if(limit>0){
+     (fresh[side][block]??=[]).push(id)
+   }
+ })
+ due.sort((a,b)=>a.time-b.time)
+ const result=due.map(item=>item.id)
+ function mix(ids,first=0,end=ids.length){
+   if(!random)return
+   for(let i=end-1;i>first;i--){
+     const r=first+Math.floor(random()*(i-first+1))
+     ;[ids[r],ids[i]]=[ids[i],ids[r]]
+   }
+ }
+ for(let i=0;i<due.length;){
+   let end=i+1
+   while(end<due.length&&due[end].time===due[i].time)end++
+   mix(result,i,end)
+   i=end
+ }
+ const pools=fresh.map(blocks=>{
+   const ids=[]
+   for(const block of blocks){
+     if(!block)continue
+     mix(block)
+     ids.push(...block)
+     if(ids.length>=limit)break
+   }
+   return ids
+ })
+ for(let i=0;i<limit;i++){
+   const side=(used+i)%2
+   const id=pools[side].shift()??pools[1-side].shift()
+   if(id===undefined)break
+   result.push(id)
+ }
+ return result
+}
+function list(k,extra=false,random){
+ return studyQueue(D,s.cards,s.level,k,j.new[k],extra,Date.now(),random)
+}
 const kinds=['漢字読み · Kanji reading','表記 · Spelling','文脈規定 · Context','言い換え類義 · Paraphrase','用法 · Usage','文法形式 · Grammar form','文の組み立て · Sentence order','文章の文法 · Text grammar','短文 · Short passage','中文 · Medium passage','長文 · Longer passage','情報検索 · Find information','課題理解 · Next action','ポイント理解 · Key point','概要理解 · Main idea','発話表現 · What to say','即時応答 · Quick response']
 let chosen=null,index=0,mode=-1,playOrder=[]
 function init(){today();s.exams??=s.mock?{A:s.mock}:{};delete s.mock;if(!s.six){for(let i=0;i<1825;i++)if(i%5>=3){delete s.results?.[i];delete s.latest?.[i]}s.six=true;}s.origin??=day;if(!s.v2){for(let i of [4, 9, 14, 19, 24, 29, 34, 39, 44, 49, 54, 59, 64, 69, 74, 79, 84, 89, 94, 99, 104, 109, 114, 119, 124, 129, 134, 139, 144, 149, 154, 159, 164, 169, 174, 179, 184, 189, 194, 199, 453, 468, 563, 578, 673, 688, 783, 798, 893, 908, 1003, 1018, 1113, 1128, 1223, 1238, 1333, 1348, 1443, 1458, 1553, 1568, 1663, 1678]){delete s.results?.[i];delete s.latest?.[i]}s.v2=true;}s.results??={};s.latest??={};save();index=chosen??Math.max(0,Math.min(364,Math.round((Date.parse(day)-Date.parse(s.origin))/86400000)))}
@@ -35,7 +80,7 @@ function ask(title,body,choices,explain,callback){
  window.showQuestion({title,body,solution,choices:shuffle([...choices]),explain,
  submit(correct){stopAudio();return callback(correct)}})
 }
-function start(k,extra=false){today();t=k;queue=list(k,extra);next()}
+function start(k,extra=false){today();t=k;queue=list(k,extra,Math.random);next()}
 function next(){if(!queue.length){A.innerHTML='<h2>Sesi selesai!</h2><p>Kartu yang jatuh tempo akan muncul lagi di beranda.</p><button class=primary onclick="home()">Beranda</button><button onclick="start(t,true)">Coba 5 kartu baru lagi</button>';return}
 card=queue.shift();let x=D[card],c=s.cards[card],mode=t?4:x[2]!=x[3]?[3,4,2][(c?.reps||0)%3]:4,prompt=mode==2?x[3]+' · '+x[4]:x[2],opts=new Set([x[mode]])
 for(let y of shuffle(D.filter(y=>y[0]==x[0]&&y[1]==t&&y[2]!=x[2]&&(mode==4||y[2]!=y[3])&&(!x[3]||x[3]!=y[3])))){opts.add(y[mode]);if(opts.size==4)break}

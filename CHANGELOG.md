@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Regular study — Flashcards
+- Kotoba and Bunpō now mix unseen cards in small groups and break review ties randomly. Restarting continues the daily level rotation. Earlier reviews still come first.
+
 ### Hibiki World — Rainy day in Class B
 - After Chapter 01, talk to Mochi-sensei to take a seat. Read a forecast, help Mame pack and explain a personal habit in Japanese. The classroom board and teacher change with the lesson.
 - Use the reading and English/Indonesian aids, retry, replay or leave at any time. The lesson is optional in 3D and text view and leaves study and mission records unchanged.
