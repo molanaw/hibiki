@@ -251,6 +251,7 @@ test('every authored chat has reviewed local content and a reachable ending with
    if(d.typed){for(const value of d.accepted){const o=chats.chatAnswer(s,id,value,true,true);assert.equal(o.dialogue,d.typedNext)}
     const unknown=chats.chatAnswer(s,id,'これは別の答えです。',true,true);assert.equal(unknown.dialogue,id);assert.match(unknown.feedback,/cannot be evaluated/)}
   }
+  if(npc==='sensei')visit('rain-seat')
   visit(start);assert.equal(JSON.stringify(s),before)
  }
  assert.deepEqual([...reached].sort(),Object.keys(chats.CHATS).sort())
@@ -310,4 +311,18 @@ test('speech has a prompt onset watchdog and will not replace voice when native 
  old.end();assert.equal(c.state.kind,'cancel-error');c.stop();assert.equal(c.state.kind,'cancel-error')
  f.failCancel(false);c.stop();assert.equal(c.state.kind,'stopped');assert.equal(c.busy,false)
  c.play('ありがとう','normal');const delayed=f.utterances[1];[...f.pending.values()][0].f();assert.equal(c.state.kind,'error');delayed.start();assert.equal(c.state.kind,'error');c.dispose()
+})
+
+test('Class B requires completion and a teacher visit, including replay and every reply',()=>{
+ for(const phase of q.PHASES){
+  const near=walk({...q.initialSave(),phase,zone:'classroom'},'sensei')
+  for(const s of [near,{...near,position:q.SPAWN.classroom}]){
+   const allowed=s===near&&phase==='complete'
+   for(const id of ['sensei-done','rain-recap'])assert.equal(chats.lessonAvailable(s,id),allowed)
+   for(const id of ['sensei-listen','rain-habit','mame-after'])assert.equal(chats.lessonAvailable(s,id),false)
+   for(const [id,answer,next] of [['rain-seat','seat','rain-check'],['rain-check','forecast','rain-pack'],['rain-pack','umbrella','rain-habit'],['rain-habit','habit','rain-recap']]){
+    assert.equal(chats.chatAnswer(s,id,answer)?.dialogue,allowed?next:undefined)
+   }
+  }
+ }
 })

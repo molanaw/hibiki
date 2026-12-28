@@ -69,6 +69,46 @@ def assert_retry_visible(page):
   return {choice:active.dataset.choice,visible:focus.top>=r.top&&focus.bottom<=r.bottom}
  }""")
  assert state.get('choice') and state['visible'],state
+def rainy_day(page,touch=False):
+ saved=world_state(page);core=core_snapshot(page)
+ def act(selector):
+  button=page.locator(selector)
+  if touch:button.tap()
+  else:button.click()
+ def choose(choice):
+  act(f'[data-choice="{choice}"]')
+ def check(turn,mood):
+  assert_dialogue_top(page)
+  assert turn in page.locator('#lesson-board').inner_text()
+  assert page.locator('#dialogue-mood').inner_text().lower()=='looks '+mood
+  assert page.locator('[data-npc="sensei"] .mood-tag').inner_text()==mood
+  assert not page.locator('#optional-chat').is_visible()
+  if os.getenv('HIBIKI_LESSON_CAPTURE'):
+   page.wait_for_timeout(500)
+   page.screenshot(path=f'/tmp/rain-{page.viewport_size["width"]}-{mood}-{turn[:2]}.png')
+ def retry(choice,hint):
+  choose(choice)
+  assert hint in page.locator('#dialogue-feedback').inner_text()
+  assert page.evaluate("""()=>{const d=document.querySelector('dialog'),r=d.getBoundingClientRect(),f=document.activeElement,b=f.getBoundingClientRect();return f.id==='dialogue-feedback'&&b.top>=r.top&&b.bottom<=r.bottom}""")
+ act('#lesson-start');check('Class B','happy')
+ choose('seat');check('01','calm')
+ act('#aid summary');retry('schedule','timetable')
+ assert page.locator('#aid').evaluate('d=>d.open')
+ choose('forecast');check('02','pleased');retry('sun','all day')
+ choose('umbrella');check('03','happy')
+ act('#aid summary');retry('wish','wish');retry('rule','arrangement')
+ choose('habit');check('おさらい','proud')
+ assert 'dismissed' in page.locator('#continue-dialogue').inner_text()
+ if touch:
+  act('#continue-dialogue')
+ else:
+  act('#lesson-start');check('Class B','happy')
+  page.keyboard.press('Escape')
+ assert not page.locator('#conversation').is_visible()
+ assert page.locator('[data-npc="sensei"] .mood-tag').inner_text()=='proud'
+ assert saved==world_state(page) and core==core_snapshot(page)
+ click_interact(page)
+ assert not page.locator('#lesson-board').is_visible()
 def close(page):
  page.locator('#continue-dialogue').click()
 def click_interact(page):
@@ -168,6 +208,13 @@ with sync_playwright() as p:
    page.locator('#typed-answer').fill('明後日は午後三時に体育館に集まることになっています。');page.locator('#typed-form button').click();assert 'cannot be evaluated' in page.locator('#dialogue-feedback').inner_text()
    page.locator('#typed-answer').fill('明後日は午後２時に体育館で集まることになっています。');page.locator('#typed-form button').click();assert 'すばらしい' in page.locator('#dialogue-jp').inner_text();page.evaluate('v=>__speechProbe.setVoices(v)',voices);page.locator('#listen-jp').click();cancel=page.evaluate('__speechProbe.cancels');close(page)
    assert page.evaluate('__speechProbe.cancels')==cancel+1
+   assert world_state(page)==saved and core_snapshot(page)==core
+   # A seat change cancels owned speech and Escape dismisses the lesson.
+   click_interact(page);page.locator('#lesson-start').click()
+   page.locator('#listen-jp').click();cancel=page.evaluate('__speechProbe.cancels')
+   click_choice(page,'seat');assert page.evaluate('__speechProbe.cancels')==cancel+1
+   page.locator('#listen-jp').click();cancel=page.evaluate('__speechProbe.cancels')
+   page.keyboard.press('Escape');assert page.evaluate('__speechProbe.cancels')==cancel+1
    assert world_state(page)==saved and core_snapshot(page)==core
    # Revisit in actual 3D. A requested voice unlocks the choices without
    # revealing transcript; error, WebGL mode loss and BF-cache closure cancel it.
@@ -437,6 +484,7 @@ with sync_playwright() as p:
    page.locator('canvas').focus()
    near_keys(page,['w'],'Mochi-sensei')
    page.keyboard.press('e');page.locator('#conversation[open]').wait_for()
+   assert not page.locator('#lesson-start').is_visible()
    click_choice(page,'library-ten');phase(page,'class-comprehension')
    click_choice(page,'library-nine');phase(page,'class-response')
    page.locator('#typed-answer').focus();page.keyboard.press('e');assert page.locator('#typed-answer').input_value()=='e'
@@ -445,6 +493,7 @@ with sync_playwright() as p:
    page.locator('#typed-answer').fill('明日は９時に図書室に集まることになっています。')
    page.locator('#typed-form button').click();phase(page,'complete')
    assert page.locator('#dialogue-mood').inner_text().lower()=='looks proud'
+   rainy_day(page)
    close(page);assert page.locator('#complete-banner').is_visible()
    assert core_snapshot(page)==core,'World modified regular Hibiki state'
    page.locator('#mode-text').click();page.reload(wait_until='domcontentloaded',timeout=45000);page.locator('#text-map').wait_for();phase(page,'complete')
@@ -497,7 +546,7 @@ with sync_playwright() as p:
    page.locator('[data-target="door-b"]').click();page.locator('#interact').click()
    page.locator('[data-target="sensei"]').click();click_interact(page)
    click_choice(page,'library-nine');click_choice(page,'arranged');close(page);phase(page,'complete')
-   assert page.locator('#complete-banner').is_visible();saved=world_state(page);click_interact(page);page.locator('#optional-chat').click()
+   assert page.locator('#complete-banner').is_visible();saved=world_state(page);click_interact(page);rainy_day(page,True);page.locator('#optional-chat').click()
    assert page.locator('#listen-jp').is_disabled() and 'unavailable' in page.locator('#speech-status').inner_text()
    assert not page.locator('#dialogue-jp').is_visible() and not page.locator('#dialogue-options').is_visible()
    page.locator('#reveal-transcript').click();assert page.locator('#dialogue-jp').is_visible()

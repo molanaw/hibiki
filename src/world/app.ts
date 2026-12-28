@@ -1,7 +1,7 @@
 import './world.css'
 import {answer, CLUE, DIALOGUES, initialSave, interact, MAP, mission, mood, MOOD_TEXT, nearbyTarget, NOTES, parseSave, PHASES, prerequisite, reactionAfter, reactionNotice, STORAGE_KEY, walkToTarget, type Position, type Target, type TargetPoint, type StoryReaction, type MoodOverride, type DialogueId, type WorldSave} from './quest'
 import type {WorldScene} from './scene'
-import {CHATS,CHAT_LABEL,chatUnlocked,chatStart,chatAnswer,isChatId,speechText,type ChatId} from './conversations'
+import {CHATS,CHAT_LABEL,lessonAvailable,chatUnlocked,chatStart,chatAnswer,isChatId,speechText,type ChatId} from './conversations'
 import {WorldSpeech,type SpeechState,type Pace} from './speech'
 
 const MODE_KEY='hibiki-world:mode:v1'
@@ -53,7 +53,7 @@ root.innerHTML=`
    </section>
    <section class="card friends" aria-labelledby="friends-title"><div class="eyebrow">Familiar faces</div><h2 id="friends-title">Your neighbors</h2><div id="friends"></div></section>
    <section id="journal" class="card journal" aria-labelledby="journal-title"><div class="eyebrow">World-only practice</div><h2 id="journal-title">Travel journal</h2><p id="journal-intro">Useful expressions will appear here as your story progresses.</p><div id="notes"></div><details id="recall" hidden><summary>Optional recall challenge</summary><p lang="ja">明日は九時に図書室に集まることになっています。</p><details><summary>Check the arrangement</summary><p>Gather in the school library at nine tomorrow. 〜ことになっています expresses an arrangement, rather than a personal wish.</p></details></details>
-    <p id="complete-banner" class="completion" hidden>🎉 First lesson complete! Your progress is saved in World only.</p>
+    <p id="complete-banner" class="completion" hidden>🎉 First lesson complete! Your progress is saved in World only. Talk to Mochi-sensei in Class B for an optional rainy-day lesson.</p>
     <a class="journal-link" href="/">Return to Hibiki grammar &amp; flashcards →</a>
    </section>
    <section class="card save-card"><strong>Local guest adventure</strong><p id="save-status">Saved on this browser. World does not read or modify account progress, flashcards, exams, or study backups.</p><button type="button" id="restart" class="secondary">Restart this World mission</button></section>
@@ -63,6 +63,7 @@ root.innerHTML=`
 <dialog id="conversation" aria-labelledby="speaker-title">
  <div class="conversation-body">
   <div class="conversation-top"><div class="speaker-group"><span id="dialogue-face" class="friend-blob" aria-hidden="true" hidden></span><div><div id="dialogue-mood" class="eyebrow"></div><h2 id="speaker-title" tabindex="-1"></h2></div></div><button id="close-dialogue" aria-label="Close conversation" type="button">×</button></div>
+  <div id="lesson-board" hidden></div>
   <p id="chat-caption" class="chat-caption" hidden>Optional conversation · no mission or study credit</p>
   <div id="listen-first" class="listen-first" hidden><strong>Listening mini-lesson</strong><p>Listen to the announcement; choices appear when playback finishes. You can reveal the transcript whenever you prefer.</p></div>
   <p id="dialogue-jp" lang="ja" class="spoken"></p>
@@ -75,6 +76,7 @@ root.innerHTML=`
   <div id="dialogue-options" class="dialogue-options"></div>
   <form id="typed-form" hidden><label for="typed-answer">Or type your own Japanese reply</label><div class="typed-row"><input id="typed-answer" type="text" lang="ja" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="140"><button type="submit">Try reply</button></div><small>Only authored, reviewed variants can be evaluated.</small></form>
   <p id="dialogue-feedback" class="dialogue-feedback" role="status" aria-live="polite"></p>
+  <button id="lesson-start" type="button" class="optional-chat" hidden></button>
   <button id="optional-chat" type="button" class="optional-chat" hidden></button>
   <button id="continue-dialogue" type="button" class="primary">Continue exploring</button>
  </div>
@@ -312,7 +314,14 @@ function showDialogue(id:ScriptId,message:string){
  speech.reset()
  optionalMood=isChatId(id)?{npc:CHATS[id].npc,mood:CHATS[id].mood,phase:save.phase}:undefined
  scene?.setReaction(reaction,optionalMood);renderFriends();renderNearby()
- $('chat-caption').hidden=!isChatId(id)
+ const board=isChatId(id)?CHATS[id].board:undefined
+ scene?.setLessonBoard(!!board)
+ $('lesson-board').hidden=!board
+ $('lesson-board').textContent=board??''
+ $('chat-caption').hidden=!isChatId(id)||!!board
+ const lesson=$('lesson-start')
+ lesson.hidden=!lessonAvailable(save,id)
+ lesson.textContent=id==='rain-recap'?'Replay rainy-day lesson':'Optional · Take a seat · Rainy day (N4 → N3)'
  dialog.dataset.worldMode=mode
  $('speaker-title').textContent=d.speaker
  // A wrong-door environmental clue can show Mame's contextual reaction
@@ -324,7 +333,11 @@ function showDialogue(id:ScriptId,message:string){
  if(faceNpc)face.style.background=NPC_COLOR[faceNpc]
  $('dialogue-jp').textContent=d.jp;$('dialogue-reading').textContent=d.reading
  $('dialogue-hint').textContent=d.hint;$('dialogue-en').textContent='EN · '+d.en;$('dialogue-idn').textContent='ID · '+d.idn
+ $('dialogue-feedback').removeAttribute('tabindex')
  $('dialogue-feedback').textContent=message
+ // Put the focused hint immediately before the choices for keyboard retry.
+ if(board)$('dialogue-options').before($('dialogue-feedback'))
+ else $('typed-form').after($('dialogue-feedback'))
  // Preserve expanded aids on a retry; close them on a genuinely new dialogue.
  if(!isRetry)$<HTMLDetailsElement>('aid').open=false
  $('dialogue-options').replaceChildren(...(d.choices||[]).map(c=>{
@@ -338,6 +351,7 @@ function showDialogue(id:ScriptId,message:string){
  const optional=$<HTMLButtonElement>('optional-chat');optional.hidden=!start;optional.textContent=start?'Optional · '+CHAT_LABEL[CHATS[start].npc]:''
  if(!isRetry)$<HTMLInputElement>('typed-answer').value=''
  $('continue-dialogue').textContent=isChatId(id)?(d.choices?'End optional chat':'Back to exploring'):(d.choices?'Pause conversation':'Continue exploring')
+ if(board)$('continue-dialogue').textContent=id==='rain-recap'?'Class dismissed · Back to exploring':'Leave lesson'
  if(!dialog.open){
   lastFocused=document.activeElement instanceof HTMLElement?document.activeElement:null
   stopMovement();scene?.setPaused(true);dialog.showModal()
@@ -346,6 +360,12 @@ function showDialogue(id:ScriptId,message:string){
  if(isRetry){
   // Preserve aids and draft; keep the replacement answer in view after layout.
   const first=$('dialogue-options').querySelector<HTMLButtonElement>('button')
+  if(board){
+   $('dialogue-feedback').tabIndex=-1
+   $('dialogue-feedback').focus({preventScroll:true})
+   $('dialogue-feedback').scrollIntoView({block:'nearest'})
+   return
+  }
   first?.focus({preventScroll:true})
   first?.scrollIntoView({block:'nearest',inline:'nearest'})
  }else{
@@ -365,6 +385,9 @@ $('typed-form').addEventListener('submit',event=>{
  }
  reply(activeDialogue,input.value,true)
 })
+$('lesson-start').onclick=()=>{
+ if(dialog.open&&activeDialogue&&lessonAvailable(save,activeDialogue))showDialogue('rain-seat','')
+}
 $('optional-chat').onclick=()=>{
  if(!dialog.open||!activeDialogue||isChatId(activeDialogue))return
  const start=chatStart(save,activeDialogue);if(start)showDialogue(start,'')
@@ -386,7 +409,7 @@ $('reveal-transcript').onclick=()=>{
 function finishConversation(restoreFocus:boolean){
  const previous=lastFocused
  speech.stop();optionalMood=undefined;listeningRevealed=listeningUnlocked=audioAttempted=false;$<HTMLInputElement>('typed-answer').value=''
- lastFocused=null;activeDialogue=undefined;scene?.setReaction(reaction,optionalMood);scene?.setConversationTarget(undefined);scene?.setPaused(false);renderFriends();renderNearby()
+ lastFocused=null;activeDialogue=undefined;scene?.setLessonBoard(false);scene?.setReaction(reaction,optionalMood);scene?.setConversationTarget(undefined);scene?.setPaused(false);renderFriends();renderNearby()
  if(!restoreFocus)return
  if(previous?.isConnected&&!previous.hidden&&previous.getClientRects().length&&!(previous instanceof HTMLButtonElement&&previous.disabled))previous.focus({preventScroll:true})
  else if(mode==='3d')scene?.focus()

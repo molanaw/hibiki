@@ -155,3 +155,14 @@ dialog::backdrop{background:#254d4b80;backdrop-filter:blur(3px)}
 #reveal-transcript{margin:4px 0 8px;background:#e8f1fa;color:#3b5868;border-color:#cfdfe9}
 .optional-chat{width:100%;background:#e6f2ed;border-color:#c7dcd3;color:#315b50;margin-top:7px;text-align:center;font-size:13px}
 @media(max-width:390px){.dialogue-audio{padding:8px}.speech-controls{gap:5px}.speech-controls button{padding:6px 8px}.speech-pace select{padding:4px}.dialogue-audio small{font-size:10px}}
+
+#lesson-board{
+ margin:12px 0;padding:12px 14px;color:#fff9da;background:#315954;
+ border:4px solid #e2ceb1;border-radius:8px;box-shadow:inset 0 0 0 1px #84b4a8;
+ font-size:16px;font-weight:700;letter-spacing:.035em;line-height:1.6;
+}
+#lesson-board::after{
+ content:"";display:block;width:23px;height:4px;margin:4px 32px -11px auto;
+ background:#fff;border-radius:2px;box-shadow:27px 0 #c9beef;
+}
+#lesson-start{background:#eeeafa;border-color:#ccc1e5;color:#493b68}
