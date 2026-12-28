@@ -1,14 +1,17 @@
 /** Original procedural mascot and neighborhood geometry; no external assets. */
 import * as THREE from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
-import {MAP, movePosition, nearbyTarget, mood, cameraFor, cameraPlayerClear, cameraOpenSide, type Mood, type StoryReaction, type Position, type WorldSave, type Zone, type TargetPoint} from './quest'
+import {nearbyTarget, mood, cameraFor, cameraPlayerClear, cameraOpenSide, cameraSightClear, type Mood, type StoryReaction, type Position, type WorldSave, type Zone, type TargetPoint} from './quest'
+
+import {advanceGait,boundedDelta,clampZoom,conversationOrbit,dampAlpha,dampAngle,DEFAULT_ZOOM,idleGait,stepTravel,steerHeading,wrapAngle,type Gait,type Steering} from './motion'
 
 type Control = 'forward'|'backward'|'left'|'right'|'run'
 type Callbacks = {
  position:(position:Position)=>void
  nearby:(target:TargetPoint|undefined)=>void
  unavailable:()=>void
- metrics:(p50:number,p95:number)=>void
+ interact:()=>void
+ metrics:(p50:number,p95:number,scale:number,calls:number)=>void
 }
 type Rig = {
  root:THREE.Group; body:THREE.Group; eyes:THREE.Mesh[]; glints:THREE.Mesh[]; brows:THREE.Mesh[];
@@ -70,6 +73,8 @@ function flower(p:THREE.Object3D,x:number,z:number,c:number){
 function bench(p:THREE.Object3D,x:number,z:number){
  const m=material(color.wood),leg=material(0x5d7768)
  box(p,2.0,.12,.56,m,x,.52,z);box(p,2.0,.43,.11,m,x,.80,z+.27)
+ const slat=material(0x9faea8)
+ for(const zOffset of [-.15,.04])box(p,1.91,.008,.014,slat,x,.585,z+zOffset)
  for(const d of [-.74,.74]){
   box(p,.11,.49,.11,leg,x+d,.26,z-.15);box(p,.11,.9,.11,leg,x+d,.45,z+.23)
  }
@@ -108,6 +113,17 @@ function town(p:THREE.Group){
  box(p,9,2.6,.18,mSchool,0,1.4,12.8)
  for(const x of [-4.1,-1.4,1.4,4.1])box(p,.22,2.75,.23,mWood,x,1.38,10.82)
  sign(p,'ひびき駅',3.1,.85,0,2.35,10.62)
+ // Small original station clock attached to the existing back wall, not a new obstacle.
+ const clock=new THREE.Group();clock.position.set(2.9,2.18,12.66);clock.rotation.y=Math.PI;p.add(clock)
+ mesh(new THREE.CircleGeometry(.34,24),material(color.roof),clock,0,0,.002)
+ mesh(new THREE.CircleGeometry(.29,24),material(color.trim),clock,0,0,.008)
+ box(clock,.025,.17,.02,material(color.ink),0,.075,.019)
+ box(clock,.15,.024,.02,material(color.ink),.06,0,.021)
+ // Quiet ceramic path badges, flat and deliberately walkable.
+ for(const x of [-2.16,2.16])for(const z of [-2.3,1.9,5.9]){
+  const dot=mesh(new THREE.CircleGeometry(.13,16),material(0xc2ded6),p,x,.049,z);dot.rotation.x=-Math.PI/2
+ }
+
  sign(p,'学校 ↑',1.4,.56,-3.0,1.1,4.3);cylinder(p,.06,.06,1.35,mWood,-3,.67,4.33)
  // Low garden boundaries; collision data matches visible beds.
  for(const area of [{x:-7.5,z:-1.6,w:3.1,d:4},{x:7.5,z:1.1,w:3.2,d:4.5}]){
@@ -140,6 +156,9 @@ function classroom(p:THREE.Group){
  }
  box(p,5.6,1.5,.14,wood,0,1.86,-5.78);box(p,5.35,1.30,.17,green,0,1.86,-5.66)
  sign(p,'明日の予定',3.55,.82,0,1.9,-5.54,'#436b69','#f6faf9')
+ // Chalk tray and little colored chalk sticks rest on the existing board footprint.
+ box(p,3.0,.08,.18,wood,0,1.08,-5.5)
+ for(const [x,c] of [[-.30,0xf7faf8],[.02,0xc2b7e6],[.32,0xa9d5c2]])box(p,.18,.035,.04,material(c),x,1.135,-5.47)
  box(p,3.8,.17,.82,wood,0,.86,-4.9);box(p,3.42,.66,.63,cream,0,.39,-4.9)
  for(const x of [-4.2,4.2]){
   box(p,1.8,1.65,.08,wood,x,1.68,-5.82);box(p,1.53,1.4,.09,material(0xabd3dd),x,1.68,-5.75)
@@ -281,6 +300,24 @@ function express(r:Rig,m:Mood,t:number,walking:boolean,reduced:boolean,celebrate
   else a.rotation.z=0
  })
 }
+/** Settle little feet/arms into idle while world translation stops immediately. */
+function applyGait(r:Rig,g:Gait,reduced:boolean,celebrating:boolean){
+ const weight=reduced||celebrating?0:g.weight
+ const step=Math.sin(g.phase),run=g.run
+ if(weight>0){
+  const bob=Math.abs(step)*(.035+run*.035)*weight
+  r.body.position.y=r.body.position.y*(1-weight)+bob
+  r.body.rotation.z+=step*.045*weight
+  r.body.rotation.x+=.055*run*weight
+  r.body.scale.y-=Math.abs(Math.cos(g.phase))*.025*weight
+ }
+ r.feet.forEach((foot,i)=>{
+  const cycle=g.phase+i*Math.PI
+  foot.position.z=-.05+Math.sin(cycle)*(.15+run*.065)*weight
+  if(weight>0){foot.position.y=.13+Math.max(0,-Math.cos(cycle))*(.075+run*.045)*weight;foot.rotation.x=Math.sin(cycle)*.23*weight}
+ })
+ r.arms.forEach((arm,i)=>{arm.rotation.x=Math.sin(g.phase+i*Math.PI)*(.25+run*.20)*weight})
+}
 function disposeGroup(g:THREE.Object3D){
  const materials=new Set<THREE.Material>(),geometries=new Set<THREE.BufferGeometry>(),textures=new Set<THREE.Texture>()
  g.traverse(o=>{
@@ -304,18 +341,34 @@ export class WorldScene {
  private last=performance.now()
  private elapsed=0
  private cameraYaw=0
+ private manualYaw=0
+ private zoom=DEFAULT_ZOOM
+ private zoomTarget=DEFAULT_ZOOM
+ private conversationTarget?:TargetPoint
+ private conversationYaw=0
+ private conversationInset=0
+ private steering?:Steering
+ private speed=0
+ private gait:Gait=idleGait()
+ private visualYaw=0
  private disposed=false
  private paused=false
  private reduced=false
  private controls=new Set<Control>()
+ private controlSources=new Map<Control,Set<string>>()
  private resizeObserver:ResizeObserver
  private lastNearby?:string
  private pointer?:{id:number;x:number}
  private celebrateUntil=0
  private samples:number[]=[]
  private lastMetrics=0
- private adaptedResolution=false
+ private resolutionAdjustments=0
  private canvas:HTMLCanvasElement
+ private targetButton:HTMLButtonElement
+ private marker!:THREE.Mesh<THREE.RingGeometry,THREE.MeshBasicMaterial>
+ private currentTarget?:TargetPoint
+ private cueProjection=new THREE.Vector3()
+ private focusTarget=new THREE.Vector3()
  private cameraTarget=new THREE.Vector3()
  private desiredCamera=new THREE.Vector3()
  constructor(container:HTMLElement,save:WorldSave,private callbacks:Callbacks,reduced:boolean) {
@@ -328,11 +381,14 @@ export class WorldScene {
   this.canvas.className='world-canvas';this.canvas.tabIndex=0;this.canvas.setAttribute('aria-label','Hibiki World 3D view. Use WASD or arrow keys to walk. E to interact. Q and R to turn camera. Use the text mode if preferred.')
   this.canvas.addEventListener('webglcontextlost',this.contextLost)
   this.canvas.addEventListener('pointerdown',this.pointerDown)
+  this.canvas.addEventListener('wheel',this.wheel,{passive:false})
   this.canvas.addEventListener('pointermove',this.pointerMove)
   this.canvas.addEventListener('pointerup',this.pointerEnd)
   this.canvas.addEventListener('pointercancel',this.pointerEnd)
   this.canvas.addEventListener('lostpointercapture',this.pointerEnd)
-  container.replaceChildren(this.canvas)
+  this.targetButton=document.createElement('button');this.targetButton.type='button';this.targetButton.className='world-target-cue';this.targetButton.hidden=true;this.targetButton.setAttribute('aria-describedby','nearby-mood nearby-order')
+  this.targetButton.addEventListener('click',this.targetClick)
+  container.replaceChildren(this.canvas,this.targetButton)
   this.scene.background=new THREE.Color(0xeaf4f7)
   this.scene.fog=new THREE.Fog(0xeaf4f7,18,48)
   this.scene.add(new THREE.HemisphereLight(0xffffff,0xd4e1e1,1.95))
@@ -340,21 +396,27 @@ export class WorldScene {
   this.scene.add(this.group)
   this.buildZone(save.zone)
   this.resizeObserver=new ResizeObserver(this.resize);this.resizeObserver.observe(container);this.resize()
-  this.cameraYaw=save.position.yaw
-  this.updateCamera(true)
+  this.cameraYaw=this.manualYaw=this.visualYaw=save.position.yaw
+  this.updateCamera(0,true)
   this.notifyNearby(true)
   this.frameId=requestAnimationFrame(this.frame)
  }
  private contextLost=(event:Event)=>{event.preventDefault();if(!this.disposed)this.callbacks.unavailable()}
  private pointerDown=(event:PointerEvent)=>{
-  if(this.paused||this.pointer)return
-  this.canvas.setPointerCapture(event.pointerId);this.pointer={id:event.pointerId,x:event.clientX}
+  if(this.paused||this.pointer||event.button!==0)return
+  this.canvas.focus({preventScroll:true});this.canvas.setPointerCapture(event.pointerId);this.pointer={id:event.pointerId,x:event.clientX}
  }
  private pointerMove=(event:PointerEvent)=>{
   if(this.pointer?.id!==event.pointerId)return
   this.rotate((event.clientX-this.pointer.x)*-.008);this.pointer.x=event.clientX
  }
  private pointerEnd=(event:PointerEvent)=>{if(this.pointer?.id===event.pointerId)this.pointer=undefined}
+ private wheel=(event:WheelEvent)=>{
+  if(this.paused||document.activeElement!==this.canvas||event.ctrlKey||event.metaKey||event.altKey)return
+  if(!event.deltaY)return
+  event.preventDefault();this.adjustZoom(Math.sign(event.deltaY)*.55)
+ }
+ private targetClick=()=>{if(!this.paused&&this.currentTarget)this.callbacks.interact()}
  private resize=()=>{
   const parent=this.canvas.parentElement;if(!parent)return
   const w=parent.clientWidth,h=parent.clientHeight;if(!w||!h)return
@@ -368,66 +430,154 @@ export class WorldScene {
    classroom(this.group);batchLandscape(this.group);this.npcs.push(makeMascot(this.group,'sensei',0,-3.2,Math.PI),makeMascot(this.group,'mame',4.25,3.8,Math.PI))
   }
   this.player=makeMascot(this.group,'haru',this.save.position.x,this.save.position.z,this.save.position.yaw)
+  this.marker=mesh(new THREE.RingGeometry(.61,.73,32),new THREE.MeshBasicMaterial({color:0x4a9e91,transparent:true,opacity:.85,depthWrite:false,side:THREE.DoubleSide}),this.group) as THREE.Mesh<THREE.RingGeometry,THREE.MeshBasicMaterial>
+  this.marker.rotation.x=-Math.PI/2;this.marker.visible=false
  }
  setSave(s:WorldSave,resetView=false){
   const changed=s.zone!==this.save.zone
   this.save=s
   if(changed)this.buildZone(s.zone)
-  if(changed||resetView){this.clearControls();this.cameraYaw=s.position.yaw;this.updateCamera(true)}
-  this.player.root.position.set(s.position.x,0,s.position.z);this.player.root.rotation.y=s.position.yaw
+  if(changed||resetView){
+   this.clearControls();this.gait=idleGait();this.conversationTarget=undefined;this.conversationInset=0
+   this.cameraYaw=this.manualYaw=this.visualYaw=s.position.yaw
+   this.zoom=this.zoomTarget=DEFAULT_ZOOM;this.updateCamera(0,true)
+  }
+  this.player.root.position.set(s.position.x,0,s.position.z)
+  this.player.root.rotation.y=this.visualYaw
   this.notifyNearby(true)
  }
  setReaction(reaction:StoryReaction|undefined){this.reaction=reaction}
- setPaused(p:boolean){this.paused=p;if(p)this.clearControls()}
- setReducedMotion(p:boolean){this.reduced=p}
- setControl(c:Control,on:boolean){if(on&&!this.paused)this.controls.add(c);else this.controls.delete(c)}
- clearControls(){this.controls.clear();this.pointer=undefined}
- rotate(delta:number){if(!this.paused)this.cameraYaw=Math.atan2(Math.sin(this.cameraYaw+delta),Math.cos(this.cameraYaw+delta))}
+ setConversationTarget(target:TargetPoint|undefined,inset=0){
+  this.conversationTarget=target;this.conversationInset=target?Math.max(0,Math.min(.45,inset)):0
+  if(target)this.conversationYaw=conversationOrbit(this.save.zone,this.save.position,target,this.manualYaw,this.zoomTarget)
+ }
+ setPaused(p:boolean){this.paused=p;if(p)this.clearControls();this.updateCue()}
+ setReducedMotion(p:boolean){this.reduced=p;if(p)this.gait=idleGait()}
+ setControl(c:Control,on:boolean,source='default'){
+  const sources=this.controlSources.get(c)??new Set<string>()
+  if(on&&!this.paused)sources.add(source);else sources.delete(source)
+  if(sources.size){this.controlSources.set(c,sources);this.controls.add(c)}else{this.controlSources.delete(c);this.controls.delete(c)}
+  if(!(this.controls.has('forward')||this.controls.has('backward')||this.controls.has('left')||this.controls.has('right'))){this.speed=0;this.steering=undefined}
+ }
+ clearControls(){
+  this.controls.clear();this.controlSources.clear();this.speed=0;this.steering=undefined
+  const pointer=this.pointer;this.pointer=undefined
+  if(pointer&&this.canvas.hasPointerCapture(pointer.id)){try{this.canvas.releasePointerCapture(pointer.id)}catch{/* Pointer already canceled. */}}
+ }
+ resetClock(){this.last=performance.now();this.samples=[];this.lastMetrics=this.last}
+ rotate(delta:number){if(!this.paused)this.manualYaw=wrapAngle(this.manualYaw+delta)}
+ adjustZoom(delta:number){if(!this.paused)this.zoomTarget=clampZoom(this.zoomTarget+delta)}
  celebrate(){this.celebrateUntil=this.elapsed+1.6}
  focus(){this.canvas.focus({preventScroll:true})}
  private notifyNearby(force=false){
   const near=nearbyTarget(this.save.zone,this.save.position)
-  if(force||near?.id!==this.lastNearby){this.lastNearby=near?.id;this.callbacks.nearby(near)}
+  this.currentTarget=near
+  if(force||near?.id!==this.lastNearby){
+   this.lastNearby=near?.id;this.callbacks.nearby(near)
+   if(near){
+    const npc=['tama','mame','sensei'].includes(near.id)
+    this.targetButton.textContent=(npc?'Talk · ':'Inspect · ')+near.label.split(' · ')[0]+'  [E]'
+    this.targetButton.setAttribute('aria-label',(npc?'Talk to ':'Interact with ')+near.label)
+    this.marker.position.set(near.x,.095,near.z)
+   }
+  }
  }
- private updateCamera(snap=false){
-  const {position}=this.save
-  this.cameraTarget.set(position.x,.88,position.z)
-  this.desiredCamera.set(...cameraFor(this.save.zone,position,this.cameraYaw))
-  if(snap||this.reduced)this.camera.position.copy(this.desiredCamera)
-  else this.camera.position.lerp(this.desiredCamera,.18)
-  // Smooth interpolation must not carry the camera back through a rooftop.
-  const current: [number,number,number]=[this.camera.position.x,this.camera.position.y,this.camera.position.z]
-  if(!cameraPlayerClear(this.save.zone,position,current)||(!cameraOpenSide(this.save.zone,current)&&cameraOpenSide(this.save.zone,[this.desiredCamera.x,this.desiredCamera.y,this.desiredCamera.z]))) this.camera.position.copy(this.desiredCamera)
-  this.camera.lookAt(this.cameraTarget)
+ private updateCue(){
+  const target=this.currentTarget
+  this.marker.visible=!!target&&!this.paused
+  if(!target||this.paused){this.targetButton.hidden=true;return}
+  this.marker.material.opacity=this.reduced?.85:.71+Math.sin(this.elapsed*2.6)*.085
+  const view:[number,number,number]=[this.camera.position.x,this.camera.position.y,this.camera.position.z]
+  if(!cameraSightClear(this.save.zone,[target.x,1.67,target.z],view)){this.targetButton.hidden=true;return}
+  this.cueProjection.set(target.x,1.67,target.z).project(this.camera)
+  const w=this.canvas.clientWidth,h=this.canvas.clientHeight,v=this.cueProjection
+  if(v.z< -1||v.z>1||Math.abs(v.x)>.97||Math.abs(v.y)>.94||!w||!h){this.targetButton.hidden=true;return}
+  this.targetButton.hidden=false
+  // The same checked near target drives the canvas cue, HUD and E interaction.
+  const x=Math.max(83,Math.min(w-83,Math.round((v.x+1)*w/2)))
+  const y=Math.max(40,Math.min(h-10,Math.round((1-v.y)*h/2)))
+  const transform=`translate3d(${x}px,${y}px,0) translate(-50%,-100%)`
+  if(this.targetButton.style.transform!==transform)this.targetButton.style.transform=transform
+ }
+ private updateCamera(dt:number,snap=false){
+  const {position}=this.save,target=this.conversationTarget
+  const desiredYaw=target?this.conversationYaw:this.manualYaw
+  const desiredZoom=target?Math.min(this.zoomTarget,4.6):this.zoomTarget
+  this.cameraYaw=snap||this.reduced?desiredYaw:dampAngle(this.cameraYaw,desiredYaw,dt,.09)
+  this.zoom=snap||this.reduced?desiredZoom:this.zoom+(desiredZoom-this.zoom)*dampAlpha(dt,.13)
+  this.focusTarget.set(target?position.x+(target.x-position.x)*.52:position.x,target?.id==='tama'? .98 : .88,target?position.z+(target.z-position.z)*.52:position.z)
+  const desired=cameraFor(this.save.zone,position,this.cameraYaw,this.zoom)
+  const seesNpc=(view:[number,number,number])=>!target||[.45,.9,1.25].every(y=>cameraSightClear(this.save.zone,[target.x,y,target.z],view))
+  let safe=desired
+  if(target&&!seesNpc(desired)){
+   const finalView=cameraFor(this.save.zone,position,this.conversationYaw,desiredZoom)
+   if(seesNpc(finalView))safe=finalView
+  }
+  this.desiredCamera.set(...safe)
+  // Shift the framed midpoint left of the actual desktop modal overlap;
+  // mobile and text views retain the centered accessible portrait.
+  if(target&&this.conversationInset>0){
+   const angle=Math.atan2(safe[0]-position.x,safe[2]-position.z)
+   const span=this.desiredCamera.distanceTo(this.focusTarget)*Math.tan(this.camera.fov*Math.PI/360)*this.camera.aspect
+   const offset=span*this.conversationInset
+   this.focusTarget.x+=Math.cos(angle)*offset;this.focusTarget.z-=Math.sin(angle)*offset
+  }
+  if(snap||this.reduced){this.camera.position.copy(this.desiredCamera);this.cameraTarget.copy(this.focusTarget)}
+  else{this.camera.position.lerp(this.desiredCamera,dampAlpha(dt,.10));this.cameraTarget.lerp(this.focusTarget,dampAlpha(dt,.095))}
+  const current:[number,number,number]=[this.camera.position.x,this.camera.position.y,this.camera.position.z]
+  // Necessary obstruction recovery takes precedence over an eased camera trail,
+  // for both speakers during a conversation, not only the player.
+  if(!cameraPlayerClear(this.save.zone,position,current)||!seesNpc(current)||(!cameraOpenSide(this.save.zone,current)&&cameraOpenSide(this.save.zone,safe)))this.camera.position.copy(this.desiredCamera)
+  this.camera.lookAt(this.cameraTarget);this.camera.updateMatrixWorld()
  }
  private frame=(now:number)=>{
   if(this.disposed)return
   const frameTime=now-this.last
-  const dt=Math.max(0,Math.min(.16,frameTime/1000))
+  const dt=boundedDelta(frameTime/1000)
   this.last=now;this.elapsed+=dt
-  if(frameTime>0&&frameTime<400&&!document.hidden)this.samples.push(frameTime)
-  if(this.samples.length>=150 && now-this.lastMetrics>3500){
+  if(frameTime>0&&!document.hidden)this.samples.push(frameTime)
+  if(this.samples.length>=60 && now-this.lastMetrics>2000){
    const sorted=this.samples.slice().sort((a,b)=>a-b);this.samples=[]
    const p50=sorted[Math.floor((sorted.length-1)*.5)],p95=sorted[Math.floor((sorted.length-1)*.95)]
-   this.lastMetrics=now;this.callbacks.metrics(p50,p95)
-   if(p50>45&&!this.adaptedResolution){this.adaptedResolution=true;this.renderer.setPixelRatio(Math.min(.8,devicePixelRatio||1));this.resize()}
+   this.lastMetrics=now;this.callbacks.metrics(p50,p95,this.renderer.getPixelRatio(),this.renderer.info.render.calls)
+   if((p50>36||p95>95)&&this.resolutionAdjustments<2&&this.renderer.getPixelRatio()>.76){
+    this.resolutionAdjustments++;this.renderer.setPixelRatio(Math.max(.75,this.renderer.getPixelRatio()*.82));this.resize()
+   }
   }
-  const f=Number(this.controls.has('forward'))-Number(this.controls.has('backward'))
-  const s=Number(this.controls.has('right'))-Number(this.controls.has('left'))
-  let walking=false
-  if(!this.paused&&(f||s)){
-   const cos=Math.cos(this.cameraYaw),sin=Math.sin(this.cameraYaw)
-   const speed=(this.controls.has('run')?4.5:2.65)*dt/Math.hypot(f,s)
-   const next=movePosition(this.save.zone,this.save.position,(s*cos-f*sin)*speed,(-f*cos-s*sin)*speed)
-   walking=next.x!==this.save.position.x||next.z!==this.save.position.z
-   // Always face the intended direction even if a boundary blocks translation.
-   this.save={...this.save,position:next}
-   this.player.root.position.set(next.x,0,next.z);this.player.root.rotation.y=next.yaw
-   this.callbacks.position(next);this.notifyNearby()
+  const f=this.paused?0:Number(this.controls.has('forward'))-Number(this.controls.has('backward'))
+  const s=this.paused?0:Number(this.controls.has('right'))-Number(this.controls.has('left'))
+  // Fresh input follows rendered camera. A held direction only tracks deliberate
+  // orbit evolution, not a sudden automatic camera side recovery at a wall.
+  const viewYaw=Math.atan2(this.camera.position.x-this.cameraTarget.x,this.camera.position.z-this.cameraTarget.z)
+  this.steering=steerHeading(this.steering,viewYaw,this.cameraYaw,!!(f||s))
+  const travel=stepTravel(this.save.zone,this.save.position,this.speed,f,s,this.controls.has('run'),this.steering?.yaw??viewYaw,dt)
+  this.speed=travel.speed
+  if(travel.position!==this.save.position){
+   this.save={...this.save,position:travel.position}
+   this.player.root.position.set(travel.position.x,0,travel.position.z)
+   this.callbacks.position(travel.position);this.notifyNearby()
   }
-  express(this.player,'calm',this.elapsed,walking,this.reduced,this.elapsed<this.celebrateUntil)
-  this.npcs.forEach(n=>express(n,mood(this.save.phase,n.kind as 'tama'|'mame'|'sensei',this.reaction),this.elapsed,false,this.reduced,false))
-  this.updateCamera()
+  this.gait=advanceGait(this.gait,travel.distance,dt)
+  const facing=this.conversationTarget?Math.atan2(this.save.position.x-this.conversationTarget.x,this.save.position.z-this.conversationTarget.z):this.save.position.yaw
+  this.visualYaw=this.reduced?facing:dampAngle(this.visualYaw,facing,dt,.075)
+  this.player.root.rotation.y=this.visualYaw
+  const celebrating=this.elapsed<this.celebrateUntil
+  express(this.player,'calm',this.elapsed,false,this.reduced,celebrating)
+  applyGait(this.player,this.gait,this.reduced,celebrating)
+  this.npcs.forEach(n=>{
+   let facing=Math.PI
+   if(this.conversationTarget?.id===n.kind){
+    const at=n.root.position,p=this.save.position
+    const toPlayer=Math.atan2(at.x-p.x,at.z-p.z)
+    const toCamera=Math.atan2(at.x-this.camera.position.x,at.z-this.camera.position.z)
+    // A small glance towards the camera preserves a conversation-facing body
+    // while keeping the expressive face readable from a three-quarter view.
+    facing=wrapAngle(toPlayer+Math.max(-.48,Math.min(.48,wrapAngle(toCamera-toPlayer)*.4)))
+   }
+   n.root.rotation.y=this.reduced?facing:dampAngle(n.root.rotation.y,facing,dt,.10)
+   express(n,mood(this.save.phase,n.kind as 'tama'|'mame'|'sensei',this.reaction),this.elapsed,false,this.reduced,false)
+  })
+  this.updateCamera(dt);this.updateCue()
   try{this.renderer.render(this.scene,this.camera)}catch{this.callbacks.unavailable();return}
   this.frameId=requestAnimationFrame(this.frame)
  }
@@ -435,13 +585,15 @@ export class WorldScene {
   if(this.disposed)return
   this.disposed=true;cancelAnimationFrame(this.frameId);this.clearControls();this.resizeObserver.disconnect()
   this.canvas.removeEventListener('webglcontextlost',this.contextLost)
-  this.canvas.removeEventListener('pointerdown',this.pointerDown);this.canvas.removeEventListener('pointermove',this.pointerMove)
+  this.canvas.removeEventListener('pointerdown',this.pointerDown)
+  this.canvas.removeEventListener('wheel',this.wheel)
+  this.targetButton.removeEventListener('click',this.targetClick);this.canvas.removeEventListener('pointermove',this.pointerMove)
   this.canvas.removeEventListener('pointerup',this.pointerEnd);this.canvas.removeEventListener('pointercancel',this.pointerEnd)
   this.canvas.removeEventListener('lostpointercapture',this.pointerEnd)
   // Stop input/RAF and detach the canvas immediately. Some software/WebGL
   // drivers block the click task during GL disposal, so perform resource
   // cleanup after the mode UI has changed. No renderer loop is left running.
-  this.canvas.remove()
+  this.canvas.remove();this.targetButton.remove()
   const cleanup=()=>{disposeGroup(this.group);this.renderer.dispose();this.group.clear()}
   if(releaseContext)window.setTimeout(cleanup,50)
   else cleanup()

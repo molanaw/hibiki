@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {test} from 'node:test'
-import {transform} from 'esbuild'
+import {transform,build} from 'esbuild'
+import {fileURLToPath} from 'node:url'
 // quest.ts is deliberately pure and has no world-renderer/browser imports.
 const {code} = await transform(await readFile(new URL('../src/world/quest.ts',import.meta.url),'utf8'),{loader:'ts',format:'esm'})
 const q=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'))
@@ -149,4 +150,62 @@ test('mission order is explicit and flavor reactions are contextual, phase-bound
  const entered=meet(wrongDoor.save,'door-b');assert.equal(q.reactionAfter(grumpy,entered),undefined)
  assert.equal(q.mood(entered.save.phase,'mame',grumpy),'happy');assert.equal(entered.save.phase,'class-comprehension')
  assert.equal(meet(entered.save,'sensei').dialogue,'sensei-first')
+})
+
+const motionBundle=await build({entryPoints:[fileURLToPath(new URL('../src/world/motion.ts',import.meta.url))],bundle:true,format:'esm',platform:'node',write:false})
+const m=await import('data:text/javascript;base64,'+Buffer.from(motionBundle.outputFiles[0].text).toString('base64'))
+test('time-integrated walk/sprint is independent of frame rate and stops immediately on release',()=>{
+ function simulate(hz,run=false){let p={...q.SPAWN.town},v=0;for(let i=0;i<hz;i++){const r=m.stepTravel('town',p,v,1,0,run,0,1/hz);p=r.position;v=r.speed}return {p,v}}
+ for(const run of [false,true]){
+  const slow=simulate(30,run),fast=simulate(120,run)
+  assert.ok(Math.abs(slow.p.z-fast.p.z)<1e-6);assert.ok(Math.abs(slow.v-fast.v)<1e-6)
+  assert.ok(slow.p.z<q.SPAWN.town.z);assert.ok(slow.v<=(run?m.RUN_SPEED:m.WALK_SPEED))
+  const stopped=m.stepTravel('town',slow.p,slow.v,0,0,run,0,.16)
+  assert.deepEqual(stopped.position,slow.p);assert.equal(stopped.speed,0);assert.equal(stopped.distance,0)
+ }
+ const first=m.stepTravel('town',q.SPAWN.town,0,1,0,false,0,1/60)
+ assert.ok(first.distance>0&&first.distance<m.WALK_SPEED/60,'eased start must still move on first step')
+ const slowing=m.stepTravel('town',q.SPAWN.town,m.RUN_SPEED,1,0,false,0,.10)
+ assert.ok(slowing.speed>m.WALK_SPEED&&slowing.speed<m.RUN_SPEED)
+ const diagonal=m.stepTravel('town',q.SPAWN.town,0,1,1,false,0,.16)
+ const forward=m.stepTravel('town',q.SPAWN.town,0,1,0,false,0,.16)
+ assert.ok(Math.abs(diagonal.distance-forward.distance)<1e-6,'diagonal must not sprint faster')
+ assert.equal(m.boundedDelta(5),.16);assert.equal(m.boundedDelta(NaN),0)
+})
+test('bounded motion cannot tunnel; actual movement drives gait, not idle or collision time',()=>{
+ let p={x:2.8,z:-7.75,yaw:0};assert.ok(q.validPosition('town',p.x,p.z))
+ let velocity=m.RUN_SPEED
+ for(let i=0;i<20;i++){let r=m.stepTravel('town',p,velocity,1,0,true,0,10);assert.ok(q.validPosition('town',r.position.x,r.position.z));p=r.position;velocity=r.speed}
+ assert.ok(p.z>=-7.77);assert.equal(velocity,0)
+ const gait=m.advanceGait(m.idleGait(),.3,.1);assert.ok(gait.weight>0&&gait.phase!==0)
+ const stalled=m.advanceGait(gait,0,.1);assert.equal(stalled.phase,gait.phase);assert.ok(stalled.weight<gait.weight)
+ let g=stalled;for(let i=0;i<20;i++)g=m.advanceGait(g,0,.16);assert.deepEqual(g,m.idleGait())
+})
+test('angle damping takes shortest path and zoom preserves safe camera sightlines across both zones',()=>{
+ const a=Math.PI-.05,b=-Math.PI+.05,next=m.dampAngle(a,b,.1)
+ assert.ok(Math.abs(m.wrapAngle(b-next))<.1)
+ assert.equal(m.clampZoom(99),m.MAX_ZOOM);assert.equal(m.clampZoom(-1),m.MIN_ZOOM);assert.equal(m.clampZoom(NaN),m.DEFAULT_ZOOM)
+ for(const zone of ['town','classroom'])for(let x=-10;x<=10;x+=1)for(let z=-10;z<=12;z+=1){
+  if(!q.validPosition(zone,x,z))continue
+  for(const zoom of [m.MIN_ZOOM,m.MAX_ZOOM])for(let angle=0;angle<Math.PI*2;angle+=Math.PI/4){const p={x,z,yaw:angle},cam=q.cameraFor(zone,p,angle,zoom);assert.ok(q.cameraPlayerClear(zone,p,cam),JSON.stringify({zone,p,cam,zoom}))}
+ }
+})
+test('conversation orbit frames NPC and player from clear, separated sightlines',()=>{
+ for(const zone of ['town','classroom'])for(const target of q.MAP[zone].targets.filter(t=>['mame','sensei','tama'].includes(t.id))){
+  const p=q.walkToTarget(zone,target.id)
+  for(const yaw of [0,Math.PI/2,Math.PI,-Math.PI/2]){
+   const orbit=m.conversationOrbit(zone,p,target,yaw,m.DEFAULT_ZOOM),view=q.cameraFor(zone,p,orbit,4.6)
+   assert.ok(q.cameraPlayerClear(zone,p,view));assert.ok(q.cameraSightClear(zone,[target.x,.9,target.z],view))
+   const a=Math.atan2(view[0]-p.x,view[2]-p.z),spread=Math.abs((target.x-p.x)*Math.cos(a)-(target.z-p.z)*Math.sin(a))
+   assert.ok(spread>.65,`${target.id} occluded behind Haru (${spread})`)
+  }
+ }
+})
+
+test('fresh steering tracks the rendered camera; held steering ignores automatic side recovery',()=>{
+ let heading=m.steerHeading(undefined,0,0,true);assert.equal(heading.yaw,0)
+ heading=m.steerHeading(heading,Math.PI,0,true);assert.equal(heading.yaw,0,'roof recovery must not reverse a held key')
+ heading=m.steerHeading(heading,Math.PI,Math.PI/4,true);assert.ok(Math.abs(heading.yaw-Math.PI/4)<1e-8,'explicit orbit still changes held steering')
+ heading=m.steerHeading(heading,Math.PI,Math.PI/4,false);assert.equal(heading,undefined)
+ heading=m.steerHeading(heading,Math.PI,Math.PI/4,true);assert.ok(Math.abs(Math.abs(heading.yaw)-Math.PI)<1e-8)
 })
