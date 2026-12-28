@@ -8,7 +8,8 @@
     "build": "tsc && vite build",
     "dev": "vite",
     "preview": "vite preview",
-    "test:ci": "firebase emulators:exec --project demo-hibiki --only firestore \"bash tests/run.sh\""
+    "test:ci": "firebase emulators:exec --project demo-hibiki --only firestore \"bash tests/run.sh\"",
+    "test:world": "node --test tests/world.test.mjs && npm run build && python3 tests/world.py"
   },
   "keywords": [],
   "author": "",
@@ -23,8 +24,12 @@
     "firebase-tools": "^16.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "three": "0.188.0",
     "ts-fsrs": "^6.0.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
+  },
+  "devDependencies": {
+    "@types/three": "0.188.0"
   }
 }
