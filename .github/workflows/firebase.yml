@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +36,7 @@ jobs:
   deploy:
     needs: verify
     if: github.repository == 'molanaw/hibiki' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.HIBIKI_WIF != ''
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     concurrency:
       group: hibiki-live
