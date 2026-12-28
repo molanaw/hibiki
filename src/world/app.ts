@@ -1,6 +1,8 @@
 import './world.css'
-import {answer, CLUE, DIALOGUES, initialSave, interact, MAP, mission, mood, MOOD_TEXT, nearbyTarget, NOTES, parseSave, PHASES, prerequisite, reactionAfter, reactionNotice, STORAGE_KEY, walkToTarget, type Position, type Target, type TargetPoint, type StoryReaction, type WorldSave} from './quest'
+import {answer, CLUE, DIALOGUES, initialSave, interact, MAP, mission, mood, MOOD_TEXT, nearbyTarget, NOTES, parseSave, PHASES, prerequisite, reactionAfter, reactionNotice, STORAGE_KEY, walkToTarget, type Position, type Target, type TargetPoint, type StoryReaction, type MoodOverride, type DialogueId, type WorldSave} from './quest'
 import type {WorldScene} from './scene'
+import {CHATS,CHAT_LABEL,chatUnlocked,chatStart,chatAnswer,isChatId,speechText,type ChatId} from './conversations'
+import {WorldSpeech,type SpeechState,type Pace} from './speech'
 
 const MODE_KEY='hibiki-world:mode:v1'
 const root=document.querySelector<HTMLElement>('#world-root')!
@@ -23,8 +25,8 @@ root.innerHTML=`
     <div id="destinations"></div>
    </div>
    <div id="nearby-card" class="nearby-card">
-    <div><small id="nearby-label">Explore to find someone</small><strong id="nearby-name">Walk closer to interact</strong><span id="nearby-mood"></span><span id="nearby-order" hidden></span></div>
-    <button id="interact" class="interact" type="button" aria-keyshortcuts="E" aria-describedby="nearby-name nearby-mood nearby-order" disabled>Talk / interact <kbd>E</kbd></button>
+    <div><small id="nearby-label">Explore to find someone</small><strong id="nearby-name">Walk closer to interact</strong><span id="nearby-mood"></span><span id="nearby-order" hidden></span><span id="nearby-chat" hidden></span></div>
+    <button id="interact" class="interact" type="button" aria-keyshortcuts="E" aria-describedby="nearby-name nearby-mood nearby-order nearby-chat" disabled>Talk / interact <kbd>E</kbd></button>
    </div>
    <p id="notice" class="notice" role="status" aria-live="polite"></p>
    <div id="controls" class="controls" aria-label="Movement and camera controls">
@@ -61,11 +63,19 @@ root.innerHTML=`
 <dialog id="conversation" aria-labelledby="speaker-title">
  <div class="conversation-body">
   <div class="conversation-top"><div class="speaker-group"><span id="dialogue-face" class="friend-blob" aria-hidden="true" hidden></span><div><div id="dialogue-mood" class="eyebrow"></div><h2 id="speaker-title" tabindex="-1"></h2></div></div><button id="close-dialogue" aria-label="Close conversation" type="button">×</button></div>
+  <p id="chat-caption" class="chat-caption" hidden>Optional conversation · no mission or study credit</p>
+  <div id="listen-first" class="listen-first" hidden><strong>Listening mini-lesson</strong><p>Listen to the announcement; choices appear when playback finishes. You can reveal the transcript whenever you prefer.</p></div>
   <p id="dialogue-jp" lang="ja" class="spoken"></p>
+  <section class="dialogue-audio" aria-label="Japanese device speech">
+   <div class="speech-controls"><button type="button" id="listen-jp" class="speech-listen">Listen in Japanese</button><label class="speech-pace">Pace <select id="speech-pace" aria-label="Japanese speech pace"><option value="normal">Normal</option><option value="slow">Slower</option></select></label><button type="button" id="stop-jp" disabled>Stop</button></div>
+   <p id="speech-status" role="status" aria-live="polite"></p><small>Device/browser synthetic voice may use an OS/browser network service. Only the authored line, never your typed reply; pronunciation varies.</small>
+  </section>
+  <button type="button" id="reveal-transcript" class="secondary" hidden aria-expanded="false" aria-controls="dialogue-jp aid">Reveal transcript / read instead</button>
   <details id="aid"><summary>Reading, hint &amp; meaning</summary><p id="dialogue-reading" lang="ja"></p><p id="dialogue-hint"></p><p id="dialogue-en"></p><p id="dialogue-idn"></p></details>
   <div id="dialogue-options" class="dialogue-options"></div>
-  <form id="typed-form" hidden><label for="typed-answer">Or type your own Japanese reply</label><div class="typed-row"><input id="typed-answer" type="text" lang="ja" autocomplete="off" autocapitalize="off" maxlength="140"><button type="submit">Try reply</button></div><small>Only authored, reviewed variants can be evaluated.</small></form>
+  <form id="typed-form" hidden><label for="typed-answer">Or type your own Japanese reply</label><div class="typed-row"><input id="typed-answer" type="text" lang="ja" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="140"><button type="submit">Try reply</button></div><small>Only authored, reviewed variants can be evaluated.</small></form>
   <p id="dialogue-feedback" class="dialogue-feedback" role="status" aria-live="polite"></p>
+  <button id="optional-chat" type="button" class="optional-chat" hidden></button>
   <button id="continue-dialogue" type="button" class="primary">Continue exploring</button>
  </div>
 </dialog>
@@ -80,6 +90,7 @@ function write(key:string,value:string){
 }
 let save=parseSave(read(STORAGE_KEY))
 let reaction:StoryReaction|undefined
+let optionalMood:MoodOverride|undefined
 let preferredMode=read(MODE_KEY)==='text'?'text':'3d'
 let scene:WorldScene|undefined
 let generation=0
@@ -87,7 +98,10 @@ let mode:'3d'|'text'|'loading'='loading'
 const reduce=$<HTMLInputElement>('reduce-motion')
 reduce.checked=matchMedia('(prefers-reduced-motion: reduce)').matches
 const dialog=$<HTMLDialogElement>('conversation')
-let activeDialogue:keyof typeof DIALOGUES|undefined
+type ScriptId=DialogueId|ChatId
+let activeDialogue:ScriptId|undefined
+const script=(id:ScriptId)=>isChatId(id)?CHATS[id]:DIALOGUES[id]
+let listeningRevealed=false,listeningUnlocked=false,audioAttempted=false
 let lastFocused:HTMLElement|null=null
 let lastSave=performance.now()
 let saveTimer:number|undefined
@@ -95,6 +109,27 @@ let near:TargetPoint|undefined
 const routeNotice=(message:string)=>{$('notice').textContent=message}
 const FACE={sad:'╥ ╥',grumpy:'•̀ •́',worried:'◉ ◉',relieved:'⌣ ⌣',happy:'＾ ＾',pleased:'• ◡',proud:'• ◡',calm:'• •'}
 const NPC_COLOR={tama:'#9acfe7',mame:'#94d4b3',sensei:'#c0b2e0'}
+function speechStatus(state:SpeechState){
+ const text:Record<SpeechState['kind'],string>={
+  unsupported:'Japanese device audio is unavailable in this browser. Read the text or reveal the transcript instead.',
+  'no-voice':'No Japanese voice is currently listed on this device. Read/reveal the transcript, or try again if a voice loads.',
+  ready:state.local?'Japanese local device voice ready.':'Japanese browser/device voice ready; it may use a network service.',
+  requested:'Requesting Japanese device voice…',speaking:'Playing Japanese device voice…',
+  stopped:'Playback stopped. Replay whenever you like.',finished:'Device reported playback finished. Replay or read the transcript.',
+  error:'The device voice could not play this line. Read/reveal the transcript and continue.',
+  'cancel-error':'The device would not stop its voice. Try Stop again, or read/reveal the transcript.',
+ }
+ $('speech-status').textContent=text[state.kind]
+ const play=$<HTMLButtonElement>('listen-jp');play.disabled=state.kind==='unsupported';play.textContent=audioAttempted?(['no-voice','error','cancel-error'].includes(state.kind)?'Try Japanese voice again':'Replay Japanese'):'Listen in Japanese'
+ $<HTMLButtonElement>('stop-jp').disabled=!['requested','speaking','cancel-error'].includes(state.kind)
+ // An engine request/start is not proof of a completed listening attempt.
+ // Only its current start + completion events or a voluntary transcript reveal unlock choices.
+ if(state.kind==='finished'&&dialog.open&&activeDialogue&&script(activeDialogue).listening){listeningUnlocked=true;updateListening();frameConversation()}
+}
+let deviceSpeech:SpeechSynthesis|undefined
+try{deviceSpeech=window.speechSynthesis}catch{/* Some browsers restrict speech access. */}
+const speech=new WorldSpeech(deviceSpeech,typeof window.SpeechSynthesisUtterance==='function'?text=>new window.SpeechSynthesisUtterance(text):undefined,speechStatus)
+
 function persist(){
  if(saveTimer!==undefined){clearTimeout(saveTimer);saveTimer=undefined}
  write(STORAGE_KEY,JSON.stringify(save));lastSave=performance.now()
@@ -109,13 +144,30 @@ function move(p:Position){
 }
 function renderNearby(target=nearbyTarget(save.zone,save.position)){
  near=target
- const m=target?.id==='tama'||target?.id==='mame'||target?.id==='sensei'?MOOD_TEXT[mood(save.phase,target.id,reaction)]:undefined
+ const m=target?.id==='tama'||target?.id==='mame'||target?.id==='sensei'?MOOD_TEXT[mood(save.phase,target.id,reaction,optionalMood)]:undefined
  $('nearby-label').textContent=target?(m?'Conversation within reach':'Destination within reach'):'Explore to find someone'
  $('nearby-name').textContent=target?.label||'Walk closer to interact'
  $('nearby-mood').textContent=m?'Looks '+m:''
  const order=target?(prerequisite(save,target.id)??(reaction&&target.id===reaction.npc?reactionNotice(reaction):undefined)):undefined
  $('nearby-order').hidden=!order;$('nearby-order').textContent=order||''
+ const extra=target&&(target.id==='tama'||target.id==='mame'||target.id==='sensei')&&chatUnlocked(save,target.id)?CHAT_LABEL[target.id]:undefined
+ $('nearby-chat').hidden=!extra;$('nearby-chat').textContent=extra?'Optional · '+extra:''
  const btn=$<HTMLButtonElement>('interact');btn.disabled=!target;btn.innerHTML=target?(m?'Talk':'Interact')+' <kbd>E</kbd>':'Talk / interact <kbd>E</kbd>'
+}
+function renderFriends(){
+ $('friends').replaceChildren(...([
+  ['tama','Tama','Thoughtful station attendant','#9acfe7'],
+  ['mame','Mame','Curious, easily surprised','#94d4b3'],
+  ['sensei','Mochi-sensei','Patient, organized teacher','#c0b2e0'],
+ ] as const).map(([id,name,trait,c])=>{
+  const wrapper=document.createElement('div');wrapper.className='friend';wrapper.dataset.npc=id
+  const currentMood=mood(save.phase,id,reaction,optionalMood)
+  const blob=document.createElement('span');blob.className='friend-blob';blob.style.background=c;blob.textContent=FACE[currentMood];blob.setAttribute('aria-hidden','true')
+  const info=document.createElement('div');const b=document.createElement('strong');b.textContent=name
+  const detail=document.createElement('small');detail.textContent=trait
+  const emotion=document.createElement('span');emotion.className='mood-tag';emotion.textContent=MOOD_TEXT[currentMood];emotion.dataset.mood=currentMood
+  info.append(b,detail,emotion);if(chatUnlocked(save,id)){const label=document.createElement('small');label.className='friend-chat';label.textContent='Optional chat available';info.append(label)}wrapper.append(blob,info);return wrapper
+ }))
 }
 const steps=['Meet Tama','Help Mame','Find the right classroom','Attend the lesson','First day complete']
 function updateHud(){
@@ -133,19 +185,7 @@ function updateHud(){
   return li
  }))
  $('clue').hidden=current<2;$('clue-jp').textContent=current>=2?CLUE:''
- $('friends').replaceChildren(...([
-  ['tama','Tama','Thoughtful station attendant','#9acfe7'],
-  ['mame','Mame','Curious, easily surprised','#94d4b3'],
-  ['sensei','Mochi-sensei','Patient, organized teacher','#c0b2e0'],
- ] as const).map(([id,name,trait,c])=>{
-  const wrapper=document.createElement('div');wrapper.className='friend';wrapper.dataset.npc=id
-  const currentMood=mood(save.phase,id,reaction)
-  const blob=document.createElement('span');blob.className='friend-blob';blob.style.background=c;blob.textContent=FACE[currentMood];blob.setAttribute('aria-hidden','true')
-  const info=document.createElement('div');const b=document.createElement('strong');b.textContent=name
-  const detail=document.createElement('small');detail.textContent=trait
-  const emotion=document.createElement('span');emotion.className='mood-tag';emotion.textContent=MOOD_TEXT[currentMood];emotion.dataset.mood=currentMood
-  info.append(b,detail,emotion);wrapper.append(blob,info);return wrapper
- }))
+ renderFriends()
  const unlocked = current>=5?NOTES:NOTES.slice(0,current===4?4:current>=3?3:current)
  $('journal-intro').textContent=unlocked.length?'Expressions from your story. Open a note for meaning and context.':'Useful expressions will appear here as your story progresses.'
  $('notes').replaceChildren(...unlocked.map(note=>{
@@ -187,13 +227,14 @@ function applyMode(next:'3d'|'text'|'loading'){
 }
 function textMode(explicit=false,message=''){
  generation++
- stopMovement();scene?.dispose();scene=undefined
+ speech.stop();stopMovement();scene?.dispose();scene=undefined
  if(explicit){preferredMode='text';write(MODE_KEY,preferredMode)}
  applyMode('text');renderTextMap();renderNearby()
  if(message)routeNotice(message+(reaction?' '+reactionNotice(reaction):''))
 }
 async function enter3d(explicit=false){
  if(scene||mode==='3d')return
+ speech.stop()
  const mine=++generation
  if(explicit){preferredMode='3d';write(MODE_KEY,preferredMode)}
  applyMode('loading')
@@ -208,7 +249,7 @@ async function enter3d(explicit=false){
   },reduce.checked)
   if(mine!==generation){candidate.dispose();return}
   scene=candidate
-  scene.setReaction(reaction)
+  scene.setReaction(reaction,optionalMood)
   if(dialog.open)scene.setPaused(true)
   applyMode('3d');if(dialog.open)frameConversation();renderNearby();routeNotice(reaction?reactionNotice(reaction):'You are ready to explore. Use movement controls, or switch to text view at any time.')
   if(explicit)scene.focus()
@@ -218,9 +259,10 @@ async function enter3d(explicit=false){
 }
 function applyOutcome(result:ReturnType<typeof interact>){
  reaction=reactionAfter(reaction,result)
+ optionalMood=undefined
  save=result.save
  persist()
- scene?.setSave(save);scene?.setReaction(reaction)
+ scene?.setSave(save);scene?.setReaction(reaction,optionalMood)
  updateHud()
  if(result.feedback)routeNotice(result.feedback)
  else if(result.dialogue)routeNotice(mission[save.phase])
@@ -234,7 +276,7 @@ function runInteraction(){
  applyOutcome(interact(save,target.id))
 }
 function conversationTarget(){
- const target=nearbyTarget(save.zone,save.position),npc=activeDialogue?DIALOGUES[activeDialogue].npc:undefined
+ const target=nearbyTarget(save.zone,save.position),npc=activeDialogue?script(activeDialogue).npc:undefined
  return target&&npc===target.id?target:undefined
 }
 function frameConversation(){
@@ -247,15 +289,36 @@ function frameConversation(){
  }
  scene.setConversationTarget(target,inset)
 }
-function showDialogue(id:keyof typeof DIALOGUES,message:string){
+function updateListening(){
+ const d=activeDialogue?script(activeDialogue):undefined,listening=!!d?.listening
+ $('listen-first').hidden=!listening
+ const reveal=$<HTMLButtonElement>('reveal-transcript');reveal.hidden=!listening;reveal.setAttribute('aria-expanded',String(listening&&listeningRevealed));reveal.textContent=listeningRevealed?'Hide transcript':'Reveal transcript / read instead'
+ $('dialogue-jp').hidden=listening&&!listeningRevealed;$('aid').hidden=listening&&!listeningRevealed
+ $('dialogue-options').hidden=listening&&!listeningUnlocked
+ $('typed-form').hidden=!d?.typed||(listening&&!listeningUnlocked)
+}
+function reply(id:ScriptId,value:string,typed=false){
+ if(!dialog.open||activeDialogue!==id)return
+ if(isChatId(id)){
+  const result=chatAnswer(save,id,value,typed,listeningUnlocked)
+  if(result)showDialogue(result.dialogue,result.feedback||'')
+  else if(!CHATS[id].listening||listeningUnlocked){closeConversation();routeNotice('Return to this friend to start the optional chat again.')}
+ }else applyOutcome(answer(save,id,value,typed))
+}
+function showDialogue(id:ScriptId,message:string){
  const isRetry=dialog.open&&activeDialogue===id&&!!message
- const d=DIALOGUES[id];activeDialogue=id
+ const d=script(id);activeDialogue=id
+ if(!isRetry){listeningRevealed=false;listeningUnlocked=false;audioAttempted=false}
+ speech.reset()
+ optionalMood=isChatId(id)?{npc:CHATS[id].npc,mood:CHATS[id].mood,phase:save.phase}:undefined
+ scene?.setReaction(reaction,optionalMood);renderFriends();renderNearby()
+ $('chat-caption').hidden=!isChatId(id)
  dialog.dataset.worldMode=mode
  $('speaker-title').textContent=d.speaker
  // A wrong-door environmental clue can show Mame's contextual reaction
  // without pretending Mame is the speaker at the door itself.
  const faceNpc=d.npc??(id==='door-a'&&reaction?.mood==='grumpy'?reaction.npc:undefined)
- const currentMood=faceNpc?mood(save.phase,faceNpc,reaction):undefined
+ const currentMood=faceNpc?mood(save.phase,faceNpc,reaction,optionalMood):undefined
  $('dialogue-mood').textContent=currentMood?(d.npc?'Looks ':'Mame looks ')+MOOD_TEXT[currentMood]:'Story clue'
  const face=$('dialogue-face');face.hidden=!faceNpc;face.textContent=currentMood?FACE[currentMood]:''
  if(faceNpc)face.style.background=NPC_COLOR[faceNpc]
@@ -267,12 +330,14 @@ function showDialogue(id:keyof typeof DIALOGUES,message:string){
  $('dialogue-options').replaceChildren(...(d.choices||[]).map(c=>{
   const b=document.createElement('button');b.type='button';b.lang='ja';b.textContent=c.jp
   b.dataset.choice=c.id
-  b.onclick=()=>applyOutcome(answer(save,id,c.id))
+  b.onclick=()=>reply(id,c.id)
   return b
  }))
- $('typed-form').hidden=!d.typed
+ updateListening()
+ const start=!isChatId(id)?chatStart(save,id):undefined
+ const optional=$<HTMLButtonElement>('optional-chat');optional.hidden=!start;optional.textContent=start?'Optional · '+CHAT_LABEL[CHATS[start].npc]:''
  if(!isRetry)$<HTMLInputElement>('typed-answer').value=''
- $('continue-dialogue').textContent=d.choices?'Pause conversation':'Continue exploring'
+ $('continue-dialogue').textContent=isChatId(id)?(d.choices?'End optional chat':'Back to exploring'):(d.choices?'Pause conversation':'Continue exploring')
  if(!dialog.open){
   lastFocused=document.activeElement instanceof HTMLElement?document.activeElement:null
   stopMovement();scene?.setPaused(true);dialog.showModal();frameConversation()
@@ -286,17 +351,36 @@ function showDialogue(id:keyof typeof DIALOGUES,message:string){
 }
 $('typed-form').addEventListener('submit',event=>{
  event.preventDefault()
- if(!activeDialogue||!DIALOGUES[activeDialogue].typed)return
+ if(!activeDialogue||!script(activeDialogue).typed)return
  const input=$<HTMLInputElement>('typed-answer')
  if(!input.value.trim()){
   $('dialogue-feedback').textContent='Type a reply, or choose a reviewed example.'
   input.focus();return
  }
- applyOutcome(answer(save,activeDialogue,input.value,true))
+ reply(activeDialogue,input.value,true)
 })
+$('optional-chat').onclick=()=>{
+ if(!dialog.open||!activeDialogue||isChatId(activeDialogue))return
+ const start=chatStart(save,activeDialogue);if(start)showDialogue(start,'')
+}
+$('listen-jp').onclick=()=>{
+ if(!dialog.open||!activeDialogue)return
+ audioAttempted=true
+ const d=script(activeDialogue),pace=$<HTMLSelectElement>('speech-pace').value as Pace
+ speech.play(speechText(d),pace==='slow'?'slow':'normal')
+}
+$('stop-jp').onclick=()=>speech.stop()
+$('speech-pace').onchange=()=>speech.stop()
+$('reveal-transcript').onclick=()=>{
+ if(!dialog.open||!activeDialogue||!script(activeDialogue).listening)return
+ listeningRevealed=!listeningRevealed
+ if(listeningRevealed)listeningUnlocked=true
+ updateListening();frameConversation()
+}
 function finishConversation(restoreFocus:boolean){
  const previous=lastFocused
- lastFocused=null;activeDialogue=undefined;scene?.setConversationTarget(undefined);scene?.setPaused(false);renderNearby()
+ speech.stop();optionalMood=undefined;listeningRevealed=listeningUnlocked=audioAttempted=false;$<HTMLInputElement>('typed-answer').value=''
+ lastFocused=null;activeDialogue=undefined;scene?.setReaction(reaction,optionalMood);scene?.setConversationTarget(undefined);scene?.setPaused(false);renderFriends();renderNearby()
  if(!restoreFocus)return
  if(previous?.isConnected&&!previous.hidden&&previous.getClientRects().length&&!(previous instanceof HTMLButtonElement&&previous.disabled))previous.focus({preventScroll:true})
  else if(mode==='3d')scene?.focus()
@@ -329,7 +413,7 @@ $('zoom-out').onclick=()=>scene?.adjustZoom(.65)
 $('celebrate').onclick=()=>scene?.celebrate()
 $('restart').onclick=()=>{
  if(!confirm('Restart only this Hibiki World mission? Your regular Hibiki progress is not affected.'))return
- reaction=undefined;stopMovement();save=initialSave();persist();scene?.setSave(save,true);scene?.setReaction(reaction);updateHud();routeNotice('A fresh first day begins at the station.')
+ reaction=undefined;optionalMood=undefined;speech.stop();stopMovement();save=initialSave();persist();scene?.setSave(save,true);scene?.setReaction(reaction);updateHud();routeNotice('A fresh first day begins at the station.')
 }
 type Control='forward'|'backward'|'left'|'right'|'run'
 const releasePads:(()=>void)[]=[]
@@ -383,9 +467,9 @@ function stopMovement(){
  scene?.clearControls();releasePads.forEach(release=>release())
 }
 window.addEventListener('blur',stopMovement)
-document.addEventListener('visibilitychange',()=>{scene?.resetClock();if(document.hidden){stopMovement();persist()}})
+document.addEventListener('visibilitychange',()=>{scene?.resetClock();if(document.hidden){speech.stop();stopMovement();persist()}})
 window.addEventListener('resize',()=>{if(dialog.open)frameConversation()})
-window.addEventListener('pagehide',()=>{stopMovement();persist();generation++;scene?.dispose(false);scene=undefined})
+window.addEventListener('pagehide',event=>{speech.stop();$<HTMLInputElement>('typed-answer').value='';if(!event.persisted)speech.dispose();stopMovement();persist();generation++;scene?.dispose(false);scene=undefined})
 // A page retained in the back-forward cache must restart its renderer on restoration.
 window.addEventListener('pageshow',event=>{
  if(!event.persisted)return
@@ -393,7 +477,7 @@ window.addEventListener('pageshow',event=>{
  // transient portrait and dialogue before resetting the session reaction.
  if(dialog.open)closeConversation()
  else if(activeDialogue!==undefined)finishConversation(false)
- reaction=undefined;updateHud();routeNotice(mission[save.phase])
+ reaction=undefined;optionalMood=undefined;speech.reset();$<HTMLInputElement>('typed-answer').value='';updateHud();routeNotice(mission[save.phase])
  if(preferredMode==='text')textMode();else{applyMode('loading');enter3d()}
 })
 persist();updateHud()

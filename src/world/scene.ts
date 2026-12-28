@@ -1,7 +1,7 @@
 /** Original procedural mascot and neighborhood geometry; no external assets. */
 import * as THREE from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
-import {nearbyTarget, mood, cameraFor, cameraPlayerClear, cameraOpenSide, cameraSightClear, type Mood, type StoryReaction, type Position, type WorldSave, type Zone, type TargetPoint} from './quest'
+import {nearbyTarget, mood, cameraFor, cameraPlayerClear, cameraOpenSide, cameraSightClear, type Mood, type MoodOverride, type Position, type WorldSave, type Zone, type TargetPoint} from './quest'
 
 import {advanceGait,boundedDelta,clampZoom,conversationOrbit,dampAlpha,dampAngle,DEFAULT_ZOOM,idleGait,stepTravel,steerHeading,wrapAngle,type Gait,type Steering} from './motion'
 
@@ -336,7 +336,8 @@ export class WorldScene {
  private player!:Rig
  private npcs:Rig[]=[]
  private save:WorldSave
- private reaction?:StoryReaction
+ private reaction?:MoodOverride
+ private optionalMood?:MoodOverride
  private frameId=0
  private last=performance.now()
  private elapsed=0
@@ -386,7 +387,7 @@ export class WorldScene {
   this.canvas.addEventListener('pointerup',this.pointerEnd)
   this.canvas.addEventListener('pointercancel',this.pointerEnd)
   this.canvas.addEventListener('lostpointercapture',this.pointerEnd)
-  this.targetButton=document.createElement('button');this.targetButton.type='button';this.targetButton.className='world-target-cue';this.targetButton.hidden=true;this.targetButton.setAttribute('aria-describedby','nearby-mood nearby-order')
+  this.targetButton=document.createElement('button');this.targetButton.type='button';this.targetButton.className='world-target-cue';this.targetButton.hidden=true;this.targetButton.setAttribute('aria-describedby','nearby-mood nearby-order nearby-chat')
   this.targetButton.addEventListener('click',this.targetClick)
   container.replaceChildren(this.canvas,this.targetButton)
   this.scene.background=new THREE.Color(0xeaf4f7)
@@ -446,7 +447,7 @@ export class WorldScene {
   this.player.root.rotation.y=this.visualYaw
   this.notifyNearby(true)
  }
- setReaction(reaction:StoryReaction|undefined){this.reaction=reaction}
+ setReaction(reaction:MoodOverride|undefined,optional?:MoodOverride){this.reaction=reaction;this.optionalMood=optional}
  setConversationTarget(target:TargetPoint|undefined,inset=0){
   this.conversationTarget=target;this.conversationInset=target?Math.max(0,Math.min(.45,inset)):0
   if(target)this.conversationYaw=conversationOrbit(this.save.zone,this.save.position,target,this.manualYaw,this.zoomTarget)
@@ -575,7 +576,7 @@ export class WorldScene {
     facing=wrapAngle(toPlayer+Math.max(-.48,Math.min(.48,wrapAngle(toCamera-toPlayer)*.4)))
    }
    n.root.rotation.y=this.reduced?facing:dampAngle(n.root.rotation.y,facing,dt,.10)
-   express(n,mood(this.save.phase,n.kind as 'tama'|'mame'|'sensei',this.reaction),this.elapsed,false,this.reduced,false)
+   express(n,mood(this.save.phase,n.kind as 'tama'|'mame'|'sensei',this.reaction,this.optionalMood),this.elapsed,false,this.reduced,false)
   })
   this.updateCamera(dt);this.updateCue()
   try{this.renderer.render(this.scene,this.camera)}catch{this.callbacks.unavailable();return}

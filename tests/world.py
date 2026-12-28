@@ -70,6 +70,112 @@ with sync_playwright() as p:
  chromium=p.chromium.launch(executable_path=os.getenv('CHROMIUM'),args=['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader'])
  try:
   section=os.getenv('HIBIKI_WORLD_TEST_SECTION','all')
+  if section in ('all','conversation'):
+   # Deterministic device speech double in a real browser. This verifies UI
+   # contracts/utterance requests, not audible synthetic voice quality.
+   ctx=chromium.new_context(viewport={'width':1200,'height':760},reduced_motion='reduce')
+   ctx.add_init_script("""(()=>{
+    const probe=window.__speechProbe={voices:[],calls:[],events:[],cancels:0,failNext:false,failCancel:false};
+    const engine=new EventTarget();engine.getVoices=()=>probe.voices;
+    engine.speak=u=>{if(probe.failNext){probe.failNext=false;throw Error('test device error')}probe.calls.push({text:u.text,lang:u.lang,rate:u.rate,voice:u.voice?.name,local:u.voice?.localService});probe.events.push({start:u.onstart,end:u.onend,error:u.onerror})};
+    engine.cancel=()=>{probe.cancels++;if(probe.failCancel)throw Error('test cancel failure')};
+    probe.setVoices=voices=>{probe.voices=voices;engine.dispatchEvent(new Event('voiceschanged'))};
+    probe.fire=(i,event)=>probe.events[i]?.[event]?.();
+    Object.defineProperty(window,'speechSynthesis',{configurable:true,value:engine});
+    Object.defineProperty(window,'SpeechSynthesisUtterance',{configurable:true,value:class {constructor(text){this.text=text}}});
+   })()""")
+   page=ctx.new_page();page.set_default_timeout(12000);issues=[];optional_errors(page,issues)
+   page.goto(url+'/world.html');page.locator('canvas').wait_for(timeout=24000)
+   core=core_snapshot(page);page.locator('canvas').focus();near_keys(page,['w','a'],'Tama')
+   page.keyboard.press('e');page.locator('#conversation[open]').wait_for()
+   assert not page.locator('#optional-chat').is_visible()
+   assert 'No Japanese voice' in page.locator('#speech-status').inner_text()
+   page.locator('#listen-jp').click();assert page.evaluate('__speechProbe.calls.length')==0
+   voices=[{'lang':'en-US','name':'English','localService':True,'default':True},{'lang':'ja-JP','name':'Remote Japanese','localService':False,'default':True},{'lang':'ja-JP','name':'Local Japanese','localService':True,'default':False}]
+   page.evaluate('v=>__speechProbe.setVoices(v)',voices)
+   assert 'ready' in page.locator('#speech-status').inner_text() and page.evaluate('__speechProbe.calls.length')==0
+   page.locator('#listen-jp').focus();page.keyboard.press('Enter')
+   assert page.evaluate('__speechProbe.calls[0]')=={'text':'こんにちは！がっこうへいくんですか。','lang':'ja-JP','rate':1,'voice':'Local Japanese','local':True}
+   page.evaluate("__speechProbe.fire(0,'start')");assert 'Playing' in page.locator('#speech-status').inner_text()
+   page.evaluate('__speechProbe.failCancel=true');page.locator('#listen-jp').click()
+   assert page.evaluate('__speechProbe.calls.length')==1 and 'would not stop' in page.locator('#speech-status').inner_text() and page.locator('#stop-jp').is_enabled()
+   page.evaluate('__speechProbe.failCancel=false');page.locator('#stop-jp').click();assert 'stopped' in page.locator('#speech-status').inner_text().lower()
+   page.locator('#speech-pace').select_option('slow');assert 'stopped' in page.locator('#speech-status').inner_text().lower()
+   page.locator('#listen-jp').click();assert page.evaluate('__speechProbe.calls[1].rate')==.76
+   page.evaluate("__speechProbe.fire(0,'end');__speechProbe.fire(0,'error')");assert 'Requesting' in page.locator('#speech-status').inner_text()
+   page.evaluate("__speechProbe.fire(1,'start')");page.locator('#stop-jp').focus();page.keyboard.press('Space')
+   assert 'stopped' in page.locator('#speech-status').inner_text().lower()
+   page.locator('#listen-jp').click();cancel=page.evaluate('__speechProbe.cancels');click_choice(page,'yes-school');phase(page,'help-mame')
+   assert page.evaluate('__speechProbe.cancels')==cancel+1 and page.evaluate('__speechProbe.calls.length')==3
+   assert page.locator('#optional-chat').is_visible();saved=world_state(page)
+   # Tama: both personal topic branches, meaningful questions and no save changes.
+   page.locator('#optional-chat').click();assert 'optional conversation' in page.locator('#chat-caption').inner_text().lower()
+   click_choice(page,'time');click_choice(page,'900');assert 'departure time' in page.locator('#dialogue-feedback').inner_text()
+   page.locator('#listen-jp').click();cancel=page.evaluate('__speechProbe.cancels');click_choice(page,'840')
+   assert page.evaluate('__speechProbe.cancels')==cancel+1 and '八時四十分' in page.locator('#dialogue-jp').inner_text()
+   assert page.locator('#dialogue-mood').inner_text().lower()=='looks pleased';close(page);assert world_state(page)==saved
+   page.keyboard.press('e');page.locator('#conversation[open]').wait_for();page.locator('#optional-chat').click();click_choice(page,'direction');click_choice(page,'back');assert 'まっすぐ' in page.locator('#dialogue-feedback').inner_text()
+   click_choice(page,'straight');page.locator('#listen-jp').click();cancel=page.evaluate('__speechProbe.cancels');page.keyboard.press('Escape')
+   assert not page.locator('#conversation[open]').count() and page.evaluate('__speechProbe.cancels')==cancel+1 and world_state(page)==saved
+   # Mame: optional topic is unavailable until note help succeeds, then both
+   # vocabulary and the N3 personal-habit branch are replayable.
+   page.locator('#mode-text').click();page.locator('[data-target="mame"]').click();click_interact(page)
+   assert not page.locator('#optional-chat').is_visible();click_choice(page,'help');phase(page,'find-door');saved=world_state(page)
+   page.locator('#optional-chat').click();assert page.locator('[data-npc="mame"] .mood-tag').inner_text()=='happy'
+   click_choice(page,'vocab');click_choice(page,'close');assert '調べる' in page.locator('#dialogue-feedback').inner_text();click_choice(page,'look-up');page.locator('#listen-jp').click();cancel=page.evaluate('__speechProbe.cancels');page.locator('#close-dialogue').click()
+   assert page.evaluate('__speechProbe.cancels')==cancel+1
+   assert world_state(page)==saved and page.locator('[data-npc="mame"] .mood-tag').inner_text()=='relieved' and page.locator('#typed-answer').input_value()==''
+   click_interact(page);page.locator('#optional-chat').click();click_choice(page,'habit');page.locator('#typed-answer').fill('別の答えです。');page.locator('#typed-form button').click()
+   assert 'cannot be evaluated' in page.locator('#dialogue-feedback').inner_text() and page.locator('#typed-answer').input_value()=='別の答えです。';page.locator('#listen-jp').click()
+   assert all('別の答え' not in call['text'] for call in page.evaluate('__speechProbe.calls'))
+   page.locator('#typed-answer').fill('毎晩、文法を復習することにしています。');page.locator('#typed-form button').click();assert '自分で決めた' in page.locator('#dialogue-jp').inner_text();close(page);assert world_state(page)==saved and page.locator('#typed-answer').input_value()==''
+   click_interact(page);page.locator('#optional-chat').click();click_choice(page,'habit');page.locator('#typed-answer').fill('個人的な練習メモ');page.locator('#close-dialogue').click()
+   assert page.locator('#typed-answer').input_value()=='' and world_state(page)==saved
+   # Retain Mame's existing story reaction while another NPC has an optional mood.
+   page.locator('[data-target="door-a"]').click();click_interact(page);close(page)
+   assert page.locator('[data-npc="mame"] .mood-tag').inner_text()=='grumpy'
+   page.locator('[data-target="tama"]').click();click_interact(page);page.locator('#optional-chat').click();click_choice(page,'time')
+   assert page.locator('[data-npc="tama"] .mood-tag').inner_text()=='calm' and page.locator('[data-npc="mame"] .mood-tag').inner_text()=='grumpy';close(page)
+   assert page.locator('[data-npc="tama"] .mood-tag').inner_text()=='pleased' and page.locator('[data-npc="mame"] .mood-tag').inner_text()=='grumpy'
+   # Teacher: primary lesson remains mandatory; optional listening is unlocked only after completion.
+   page.locator('[data-target="door-b"]').click();page.locator('#interact').click();phase(page,'class-comprehension')
+   page.locator('[data-target="sensei"]').click();click_interact(page);assert not page.locator('#optional-chat').is_visible()
+   click_choice(page,'library-nine');assert not page.locator('#optional-chat').is_visible();click_choice(page,'arranged');phase(page,'complete');saved=world_state(page)
+   page.locator('#optional-chat').click();assert page.locator('#listen-first').is_visible()
+   for selector in ['#dialogue-jp','#aid','#dialogue-options','#typed-form']:assert not page.locator(selector).is_visible(),selector
+   assert '体育館' not in page.locator('#conversation').inner_text(),'premature announcement answer'
+   page.evaluate('__speechProbe.setVoices([])');page.locator('#listen-jp').click()
+   assert 'No Japanese voice' in page.locator('#speech-status').inner_text() and not page.locator('#dialogue-options').is_visible()
+   page.locator('#reveal-transcript').click();assert page.locator('#dialogue-jp').is_visible() and page.locator('#aid').is_visible() and page.locator('#dialogue-options').is_visible()
+   click_choice(page,'gym-three');assert 'Try listening again' in page.locator('#dialogue-feedback').inner_text() and page.locator('#dialogue-jp').is_visible()
+   click_choice(page,'gym-two');assert page.locator('#typed-answer').is_visible()
+   page.locator('#typed-answer').fill('明後日は午後三時に体育館に集まることになっています。');page.locator('#typed-form button').click();assert 'cannot be evaluated' in page.locator('#dialogue-feedback').inner_text()
+   page.locator('#typed-answer').fill('明後日は午後２時に体育館で集まることになっています。');page.locator('#typed-form button').click();assert 'すばらしい' in page.locator('#dialogue-jp').inner_text();page.evaluate('v=>__speechProbe.setVoices(v)',voices);page.locator('#listen-jp').click();cancel=page.evaluate('__speechProbe.cancels');close(page)
+   assert page.evaluate('__speechProbe.cancels')==cancel+1
+   assert world_state(page)==saved and core_snapshot(page)==core
+   # Revisit in actual 3D. A requested voice unlocks the choices without
+   # revealing transcript; error, WebGL mode loss and BF-cache closure cancel it.
+   page.locator('#mode-3d').click();page.locator('canvas').wait_for(timeout=24000);page.locator('canvas').focus();page.keyboard.press('e');page.locator('#conversation[open]').wait_for();page.locator('#optional-chat').click()
+   assert not page.locator('#dialogue-jp').is_visible() and not page.locator('#dialogue-options').is_visible()
+   page.evaluate('v=>__speechProbe.setVoices(v)',voices);page.locator('#listen-jp').click()
+   assert not page.locator('#dialogue-options').is_visible() and not page.locator('#dialogue-jp').is_visible(),'pending request revealed answers'
+   last=page.evaluate('__speechProbe.events.length-1');page.wait_for_timeout(150)
+   assert not page.locator('#dialogue-options').is_visible(),'delayed onset revealed answers'
+   page.evaluate("i=>__speechProbe.fire(i,'error')",last);assert 'could not play' in page.locator('#speech-status').inner_text() and not page.locator('#dialogue-options').is_visible()
+   page.locator('#listen-jp').click();last=page.evaluate('__speechProbe.events.length-1');page.evaluate("i=>__speechProbe.fire(i,'start')",last)
+   assert 'Playing' in page.locator('#speech-status').inner_text() and not page.locator('#dialogue-options').is_visible(),'onset alone revealed answers'
+   page.evaluate("i=>__speechProbe.fire(i,'end')",last);assert page.locator('#dialogue-options').is_visible() and not page.locator('#dialogue-jp').is_visible()
+   page.locator('#listen-jp').click();cancel=page.evaluate('__speechProbe.cancels')
+   page.locator('canvas').dispatch_event('webglcontextlost',{'cancelable':True});page.locator('#text-map').wait_for();assert page.locator('#conversation[open]').count()==1
+   assert page.evaluate('__speechProbe.cancels')==cancel+1 and 'stopped' in page.locator('#speech-status').inner_text().lower()
+   click_choice(page,'gym-two');page.locator('#typed-answer').fill('保存しない練習メモ');page.locator('#listen-jp').click();cancel=page.evaluate('__speechProbe.cancels')
+   page.evaluate("()=>{window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))}")
+   assert not page.locator('#conversation[open]').count() and page.evaluate('__speechProbe.cancels')==cancel+1
+   assert page.locator('#typed-answer').input_value()=='' and all('練習メモ' not in call['text'] for call in page.evaluate('__speechProbe.calls'))
+   assert page.locator('[data-npc="sensei"] .mood-tag').inner_text()=='proud' and world_state(page)==saved and core_snapshot(page)==core and not issues,issues
+   print('Conversation: actual 3D/text entry gates, all topic branches, optional mood reset, finite typing, deterministic Japanese voice/replay/slow/stop/error/stale events, concealed listening/reveal, mode/history closure and save isolation OK',flush=True)
+   ctx.close()
+
   if section in ('all','feel'):
    ctx=chromium.new_context(viewport={'width':1200,'height':760},reduced_motion='no-preference')
    page=ctx.new_page();page.set_default_timeout(12000);issues=[];optional_errors(page,issues)
@@ -265,6 +371,11 @@ with sync_playwright() as p:
    page.locator('canvas').focus()
    near_keys(page,['w','a'],'Tama')
    page.keyboard.press('e');page.locator('#conversation[open]').wait_for()
+   native=page.evaluate("()=>({api:!!window.speechSynthesis, japanese:window.speechSynthesis?.getVoices().filter(v=>/^ja(?:[-_]|$)/i.test(v.lang)).length??0, pending:window.speechSynthesis?.pending??false,speaking:window.speechSynthesis?.speaking??false})")
+   assert not native['pending'] and not native['speaking'],'native audio autoplayed on dialogue entry'
+   if page.locator('#listen-jp').is_enabled():page.locator('#listen-jp').click();page.wait_for_timeout(200)
+   if page.locator('#stop-jp').is_enabled():page.locator('#stop-jp').click()
+   print('Native speech API inventory (no audible-quality claim):',native,page.locator('#speech-status').inner_text(),flush=True)
    click_choice(page,'other');assert 'valid' in page.locator('#dialogue-feedback').inner_text()
    phase(page,'orientation')
    click_choice(page,'yes-school');phase(page,'help-mame')
@@ -338,6 +449,7 @@ with sync_playwright() as p:
    # Device-independent WebGL-unavailable fallback. It must be playable rather than a failure screen.
    ctx=chromium.new_context(viewport={'width':390,'height':844},has_touch=True,is_mobile=True)
    ctx.add_init_script("""const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){if(type==='webgl2'||type==='webgl'||type==='experimental-webgl')return null;return original.call(this,type,...args)}""")
+   ctx.add_init_script("Object.defineProperty(window,'speechSynthesis',{configurable:true,value:undefined});Object.defineProperty(window,'SpeechSynthesisUtterance',{configurable:true,value:undefined})")
    page=ctx.new_page();page.set_default_timeout(12000);issues=[];optional_errors(page,issues)
    page.goto(url+'/world.html');page.locator('#text-map').wait_for(timeout=16000)
    assert 'same adventure' in page.locator('#notice').inner_text()
@@ -369,8 +481,13 @@ with sync_playwright() as p:
    page.locator('[data-target="door-b"]').click();page.locator('#interact').click()
    page.locator('[data-target="sensei"]').click();click_interact(page)
    click_choice(page,'library-nine');click_choice(page,'arranged');close(page);phase(page,'complete')
-   assert page.locator('#complete-banner').is_visible();assert not issues,issues;ctx.close()
-   print('WebGL-unavailable mobile: complete accessible text mission OK',flush=True)
+   assert page.locator('#complete-banner').is_visible();saved=world_state(page);click_interact(page);page.locator('#optional-chat').click()
+   assert page.locator('#listen-jp').is_disabled() and 'unavailable' in page.locator('#speech-status').inner_text()
+   assert not page.locator('#dialogue-jp').is_visible() and not page.locator('#dialogue-options').is_visible()
+   page.locator('#reveal-transcript').click();assert page.locator('#dialogue-jp').is_visible()
+   click_choice(page,'gym-two');click_choice(page,'plan');close(page)
+   assert world_state(page)==saved and page.evaluate('document.documentElement.scrollWidth <= window.innerWidth+2');assert not issues,issues;ctx.close()
+   print('WebGL/speech API-unavailable mobile: complete accessible text mission and optional reveal/listening fallback OK',flush=True)
 
   if section in ('all','touch'):
    ctx=chromium.new_context(viewport={'width':390,'height':844},has_touch=True,is_mobile=True,reduced_motion='reduce')

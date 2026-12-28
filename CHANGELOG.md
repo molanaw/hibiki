@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Hibiki World — Conversation & Listening
+- Add thirteen original, optional authored dialogue nodes: Tama's time/direction topics, Mame's vocabulary and personal-habit topics, and Mochi-sensei's separate listening-first school announcement plus arranged-plan production. Milestone and physical-proximity gates, contextual transient NPC emotions, EN/ID/reading support, finite reviewed typed replies, and supportive retry; no mission shortcut, duplicate credit or saved progress mutation from optional practice.
+- Add explicit device-native Japanese Listen/Replay, normal/slower pace, and Stop for authored lines. Prefer listed local Japanese voices; disclose browser/OS network-based voices, no recording, microphone, typed text or paid API. Listening choices unlock only after current device start/completion events or freely revealing the transcript; no API/voice/error can block the lesson.
+- Stop/cancel speech on turn/close/mode/visibility/history/reset; ignore stale callbacks, bound onset/playback waiting, and refuse replacement if native cancellation fails. Clear discarded typed inputs. Preserve polished movement, camera, interaction, strict order, accessibility and all regular study data.
+
 ### Hibiki World — Movement and interaction feel
 - Ease walk/run speed and facing with bounded time integration; normalize diagonals, use distance-driven little foot/arm steps and settle to idle. Release, blur, modal, restart and page lifecycle stop translation immediately; independent key/touch sources and captured pointers are safely cleared.
 - Smooth camera follow/orbit/zoom with continuously refined occlusion distance, bounded render scaling and stable held steering through automatic camera side recovery. Zoom controls and focused-scene wheel; NPC-facing conversation framing, subtle glances, and desktop side dialogue keep characters readable.
