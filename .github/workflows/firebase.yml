@@ -75,23 +75,29 @@ jobs:
           async function main(){
             const client = await auth.getClient()
             const base = 'https://firebasehosting.googleapis.com/v1beta1/'
-            const sites = new Set([project])
-            let token
-            do {
-              const {data} = await client.request({url:base+'projects/'+project+'/sites',params:token?{pageToken:token}:{}})
-              for (const site of data.sites || []) {
-                const path = site.name+'/customDomains/'+domain
-                let binding
-                try { binding = (await client.request({url:base+path})).data }
-                catch(e){ if(e.response?.status===404)continue; throw e }
-                if(binding.deleteTime || binding.disabled)continue
-                const id = site.name.split('/').pop()
-                console.log(domain,'maps to',id,binding.hostState)
-                if(binding.redirectTarget)throw Error('Domain uses a redirect. Check Hosting settings.')
-                sites.add(id)
+            const path = base+'projects/'+project+'/sites/'+project+'/customDomains'
+            const get = async()=> (await client.request({url:path+'/'+domain})).data
+            let binding
+            try { binding=await get() } catch(e){
+              if(e.response?.status!==404)throw e
+              const {data:op}=await client.request({url:path,method:'POST',params:{customDomainId:domain},data:{}})
+              if(op.error)throw Error(op.error.message)
+              for(let i=0;i<12&&!binding;i++){
+                await new Promise(r=>setTimeout(r,2500))
+                try{binding=await get()}catch(err){if(err.response?.status!==404)throw err}
               }
-              token=data.nextPageToken
-            }while(token)
+            }
+            if(!binding)throw Error('Domain registration not confirmed')
+            const sites = new Set([project])
+            console.log('Domain status:',binding.hostState,binding.ownershipState,binding.cert?.state)
+            for(const set of binding.requiredDnsUpdates?.desired||[]){
+              for(const record of set.records||[]){
+                if(record.requiredAction!=='REMOVE')console.log('DNS desired:',JSON.stringify(record))
+              }
+            }
+            if(binding.hostState==='HOST_ACTIVE'&&binding.ownershipState==='OWNERSHIP_ACTIVE'){
+              fs.appendFileSync(process.env.GITHUB_ENV,'CUSTOM_HOST='+domain+'\n')
+            }else console.log('::warning::Custom domain pending DNS or certificate. Only Firebase default host will be verified.')
             const cfg=JSON.parse(fs.readFileSync('firebase.json','utf8'))
             cfg.hosting=Array.from(sites,site=>({...cfg.hosting,site,headers:[
               {source:'**',headers:[{key:'Cache-Control',value:'no-cache, must-revalidate'}]}
@@ -104,7 +110,7 @@ jobs:
       - run: ./node_modules/.bin/firebase deploy --project hibiki-six-spark-7k2 --only hosting --non-interactive
       - name: Verify the published build on both domains
         run: |
-          for host in hibiki-six-spark-7k2.web.app hibiki.molana.cloud; do
+          for host in hibiki-six-spark-7k2.web.app ${CUSTOM_HOST:-}; do
             for file in index.html practice.js; do
               path=${file#index.html}
               for attempt in {1..8}; do
