@@ -70,6 +70,68 @@ with sync_playwright() as p:
  chromium=p.chromium.launch(executable_path=os.getenv('CHROMIUM'),args=['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader'])
  try:
   section=os.getenv('HIBIKI_WORLD_TEST_SECTION','all')
+  if section in ('all','feel'):
+   ctx=chromium.new_context(viewport={'width':1200,'height':760},reduced_motion='no-preference')
+   page=ctx.new_page();page.set_default_timeout(12000);issues=[];optional_errors(page,issues)
+   page.goto(url+'/world.html');page.locator('canvas').wait_for(timeout=24000)
+   cue=page.locator('.world-target-cue');assert not cue.is_visible() and page.locator('#interact').is_disabled()
+   page.locator('canvas').focus();near_keys(page,['w','a'],'Tama');cue.wait_for()
+   assert 'Tama' in cue.get_attribute('aria-label') and page.locator('#interact').is_enabled()
+   cue.click();page.locator('#conversation[open]').wait_for()
+   assert page.locator('#speaker-title').inner_text()=='Tama' and not cue.is_visible()
+   canvas_box=page.locator('canvas').bounding_box();dialog_box=page.locator('#conversation').bounding_box()
+   assert dialog_box['x']>canvas_box['x']+canvas_box['width']*.52,'desktop conversation covers framed character center'
+   stopped=world_state(page)['position'];page.keyboard.down('w');page.wait_for_timeout(1000);page.keyboard.up('w')
+   assert world_state(page)['position']==stopped,'modal allowed movement'
+   page.keyboard.press('Escape');assert not page.locator('#conversation[open]').count()
+   cue.wait_for();page.locator('#reduce-motion').check();page.locator('canvas').focus()
+   # Move into the open plaza, then compare static real WebGL pixels for zoom/orbit.
+   align_z(page,1.1)
+   def frame():
+    result=page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(()=>{const png=document.querySelector('canvas').toDataURL('image/png');const img=new Image();img.onload=()=>{const tmp=document.createElement('canvas');tmp.width=24;tmp.height=24;const c=tmp.getContext('2d');c.drawImage(img,0,0,24,24);const pixels=c.getImageData(0,0,24,24).data;const colors=new Set();for(let i=0;i<pixels.length;i+=4)colors.add(`${pixels[i]},${pixels[i+1]},${pixels[i+2]}`);resolve({png,colors:colors.size})};img.src=png}))")
+    assert result['colors']>12,'blank WebGL frame cannot verify camera change'
+    return result['png']
+   page.wait_for_timeout(200);a=frame()
+   page.locator('#zoom-in').click();page.wait_for_timeout(200);b=frame();assert a!=b,'zoom-in did not alter rendered view'
+   page.locator('#zoom-out').click();page.wait_for_timeout(200);c=frame();assert c!=b,'zoom-out did not alter rendered view'
+   page.locator('canvas').focus();page.keyboard.press('q');page.keyboard.press('q');page.keyboard.press('q');page.wait_for_timeout(150);d=frame();assert d!=c,'orbit did not alter rendered view'
+   before=world_state(page)['position'];page.keyboard.press('w',delay=520);page.wait_for_timeout(1100);after=world_state(page)['position']
+   assert after['x']<before['x']-.2 and abs(after['z']-before['z'])<.25,(before,after)
+   page.wait_for_timeout(1100);assert world_state(page)['position']==after,'post-release drift'
+   # Actual facade collision and unchanged quest prerequisite from text walk position.
+   page.locator('#mode-text').click();page.locator('[data-target="door-a"]').click();page.locator('#mode-3d').click();page.locator('canvas').wait_for()
+   phase(page,'orientation');page.locator('canvas').focus();page.keyboard.press('w',delay=1800);page.wait_for_timeout(1100)
+   stop=world_state(page)['position'];assert -7.78<=stop['z']<-6.1,stop
+   page.wait_for_timeout(1100);assert world_state(page)['position']==stop,'wall release drift'
+   assert world_state(page)['zone']=='town' and not issues,issues
+   page.on('dialog',lambda d:d.accept());page.locator('#restart').click();page.locator('canvas').focus()
+   # Holding a direction toward the station roof must never reverse when camera
+   # chooses a safe side. Observe monotonic saved coordinates, then release.
+   page.keyboard.down('s')
+   positions=[]
+   try:
+    for _ in range(5):page.wait_for_timeout(500);positions.append(world_state(page)['position']['z'])
+   finally:page.keyboard.up('s')
+   page.wait_for_timeout(1100);at=world_state(page)['position']
+   assert all(b>=a-.01 for a,b in zip(positions,positions[1:])),positions
+   assert 8<at['z']<=10.33,at
+   page.keyboard.press('q');page.keyboard.press('q');page.wait_for_timeout(250)
+   page.keyboard.press('d',delay=650);page.wait_for_timeout(1100);escaped=world_state(page)['position']
+   assert abs(escaped['x']-at['x'])+abs(escaped['z']-at['z'])>.15,'could not move away from canopy corner'
+   # Multiple native sources may hold the same direction; releasing one must
+   # not erase the other. Reset to known open route through normal UI.
+   page.locator('#restart').click();page.locator('canvas').focus()
+   page.keyboard.down('w');page.keyboard.down('ArrowUp');page.wait_for_timeout(350);page.keyboard.up('w')
+   first=world_state(page)['position'];page.wait_for_timeout(1100);second=world_state(page)['position']
+   assert second['z']<first['z']-.2,'releasing W canceled held ArrowUp';page.keyboard.up('ArrowUp')
+   page.wait_for_timeout(1100);page.keyboard.down('w')
+   pad=page.locator('[data-control="forward"]');pad.focus();page.keyboard.press('Space');page.wait_for_timeout(350)
+   first=world_state(page)['position'];page.wait_for_timeout(1100);second=world_state(page)['position']
+   assert second['z']<first['z']-.2,'releasing pad canceled held W';page.keyboard.up('w')
+   page.wait_for_timeout(1100);at=world_state(page)['position'];page.wait_for_timeout(500);assert world_state(page)['position']==at
+   assert not issues,issues
+   ctx.close();print('Feel: actual target cue, desktop dialog, paused stop, render zoom/orbit, camera-relative movement, facade collision and release OK',flush=True)
+
   if section in ('all','interaction'):
    # Regression: both before and after Tama, reach Mame through genuine 3D movement.
    ctx=chromium.new_context(viewport={'width':1120,'height':760},reduced_motion='reduce')
@@ -323,8 +385,22 @@ with sync_playwright() as p:
    start_z=world_state(page)['position']['z']
    try: page.wait_for_function("([k,z])=>JSON.parse(localStorage.getItem(k)).position.z<z-.3",arg=[key,start_z],timeout=18000)
    finally: cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+   # Blur with a real still-held touch releases both capture and local pad state.
+   pad.evaluate("el=>el.addEventListener('pointerdown',e=>window.__lastPadPointer=e.pointerId,{once:true})")
+   cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[point]})
+   page.wait_for_timeout(250);page.evaluate("window.dispatchEvent(new Event('blur'))")
+   assert not pad.evaluate('el=>el.hasPointerCapture(window.__lastPadPointer)') and 'held' not in (pad.get_attribute('class') or '')
+   page.wait_for_timeout(1100);blurred=world_state(page)['position'];page.wait_for_timeout(500);assert world_state(page)['position']==blurred
+   cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+   cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[point]})
+   try:page.wait_for_function("([k,z])=>JSON.parse(localStorage.getItem(k)).position.z<z-.2",arg=[key,blurred['z']],timeout=18000)
+   finally:cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
    page.wait_for_timeout(1100);a=world_state(page)['position'];page.wait_for_timeout(1100);b=world_state(page)['position']
    assert a==b,'touch movement remained stuck after release'
+   page.locator('#mode-text').tap(timeout=35000);page.locator('#text-map').wait_for(timeout=25000);assert not page.locator('canvas').count()
+   page.locator('[data-target="tama"]').tap();page.locator('#mode-3d').tap();page.locator('canvas').wait_for(timeout=25000)
+   page.locator('.world-target-cue').tap(timeout=25000);page.locator('#conversation[open]').wait_for()
+   assert page.locator('#speaker-title').inner_text()=='Tama';page.locator('#close-dialogue').tap()
    page.locator('#mode-text').tap(timeout=35000);page.locator('#text-map').wait_for(timeout=25000);assert not page.locator('canvas').count()
    assert not issues,issues
    ctx.close();print('Mobile: real touch hold/release, reduced motion, narrow viewport and renderer disposal OK',flush=True)

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Hibiki World — Movement and interaction feel
+- Ease walk/run speed and facing with bounded time integration; normalize diagonals, use distance-driven little foot/arm steps and settle to idle. Release, blur, modal, restart and page lifecycle stop translation immediately; independent key/touch sources and captured pointers are safely cleared.
+- Smooth camera follow/orbit/zoom with continuously refined occlusion distance, bounded render scaling and stable held steering through automatic camera side recovery. Zoom controls and focused-scene wheel; NPC-facing conversation framing, subtle glances, and desktop side dialogue keep characters readable.
+- Add an in-range ring and direct Talk/Inspect cue using the same checked proximity and mission-order interaction path; maintain E, touch, existing HUD and text fallback. Original station clock, path badges, bench slats and classroom chalk tray use existing geometry footprints, with no new obstacles.
+- Add deterministic movement/camera tests, real-browser zoom/collision/source-release/touch regressions and manual matched render diagnostics. Regular study, dependency/configuration and progression data remain unchanged.
+
 ### Hibiki World — Interaction fixes
 - Reinforce the required mission sequence with visible next-step guidance and natural authored gate conversations for early Mame and both school doors. Add gentle sad/grumpy contextual moods with recovery, matching 3D poses, dialog avatars and text labels; no new persisted progress or punitive Japanese-answer feedback. Reset the camera orientation and held movement on World restart, even in the same zone. Close conversations synchronously, preventing stale native events from stealing newly focused editors or unpausing reopened dialogs; discard stale open conversations on browser back-forward cache restoration.
 - Refresh the town and classroom with neutral daylight, cleaner ivory/off-white paths and buildings, soft mint/sky/lavender accents and improved HUD tones, keeping the original cute mascots and readable signs.

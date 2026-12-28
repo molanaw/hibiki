@@ -114,13 +114,25 @@ export function cameraOpenSide(zone:Zone,to:Point3):boolean {
   !(Math.abs(to[0])<4.85&&to[2]>10.25)&&!(Math.abs(to[0])<6.32&&to[2]<-7.7):
   to[2]>-5.72
 }
-export function cameraFor(zone:Zone,p:Position,orbit:number):Point3 {
+export function cameraFor(zone:Zone,p:Position,orbit:number,requestedDistance=6.2):Point3 {
+ const distance=Number.isFinite(requestedDistance)?Math.max(3.6,Math.min(8,requestedDistance)):6.2
  const candidate=(d:number,h:number):Point3=>[p.x+Math.sin(orbit)*d,h,p.z+Math.cos(orbit)*d]
  const acceptable=(view:Point3)=>cameraOpenSide(zone,view)&&cameraPlayerClear(zone,p,view)
  // Keep the usual 6.2m follow camera. When a facade/canopy is behind Haru,
  // smoothly zoom the camera shorter on the open side, not above the roof.
- for(const d of [6.2,5.4,4.6,3.8,3.0,2.4,1.8,1.2,.65,.2]){
-  const view=candidate(d,.88+Math.max(1.65,d*.6));if(acceptable(view))return view
+ const at=(d:number)=>candidate(d,.88+Math.max(1.65,d*.6))
+ // Search inward from requested zoom, refining the nearest safe point so an
+ // obstacle edge changes camera distance continuously rather than in fixed jumps.
+ if(acceptable(at(distance)))return at(distance)
+ let blocked=distance
+ for(let d=Math.max(.2,distance-.55);;d=Math.max(.2,d-.55)){
+  if(acceptable(at(d))){
+   let safe=d,high=blocked
+   for(let i=0;i<3;i++){const mid=(safe+high)/2;if(acceptable(at(mid)))safe=mid;else high=mid}
+   return at(safe)
+  }
+  if(d===.2)break
+  blocked=d
  }
  // At an edge, choose a nearby lateral view. If no horizontally open
  // candidate exists, a higher sightline is the last resort.
@@ -128,7 +140,7 @@ export function cameraFor(zone:Zone,p:Position,orbit:number):Point3 {
   const view:Point3=[p.x+Math.sin(yaw)*d,3.25,p.z+Math.cos(yaw)*d]
   if(acceptable(view))return view
  }
- for(const h of [4.6,5.8,7.2,8.8])for(const d of [6.2,3.2,1.2,.35]){
+ for(const h of [4.6,5.8,7.2,8.8])for(const d of [distance,3.2,1.2,.35]){
   const view=candidate(d,h);if(cameraPlayerClear(zone,p,view))return view
  }
  return candidate(-.02,3.0)

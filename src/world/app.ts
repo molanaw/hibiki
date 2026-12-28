@@ -36,9 +36,10 @@ root.innerHTML=`
     </div>
     <div class="camera-controls">
      <div><button id="turn-left" type="button" aria-label="Turn camera left">↶</button><button id="turn-right" type="button" aria-label="Turn camera right">↷</button></div>
+     <div><button id="zoom-in" type="button" aria-label="Zoom camera in">＋</button><button id="zoom-out" type="button" aria-label="Zoom camera out">−</button></div>
      <div><button type="button" data-control="run" aria-label="Sprint while moving">Run</button><button id="celebrate" type="button" aria-label="Optional happy hop">Hop!</button></div>
     </div>
-    <div class="keyboard-help"><b>WASD / ↑↓←→</b> Walk<br><b>Shift</b> Run · <b>Q/R</b> Camera<br>Drag the scene to orbit</div>
+    <div class="keyboard-help"><b>WASD / ↑↓←→</b> Walk<br><b>Shift</b> Run · <b>Q/R</b> Camera<br>Drag to orbit · +/− zoom</div>
    </div>
    <div class="play-bottom"><label><input id="reduce-motion" type="checkbox"> Reduce motion</label><span id="metrics" title="Local browser frame intervals; not a device benchmark"></span></div>
   </section>
@@ -177,7 +178,7 @@ function renderTextMap(){
  }))
 }
 function applyMode(next:'3d'|'text'|'loading'){
- mode=next
+ mode=next;dialog.dataset.worldMode=next
  $('viewport').hidden=next==='text';$('text-map').hidden=next!=='text'
  $('controls').hidden=next==='text';$<HTMLInputElement>('reduce-motion').disabled=next==='text'
  $('mode-3d').setAttribute('aria-pressed',String(next!=='text'));$('mode-text').setAttribute('aria-pressed',String(next==='text'))
@@ -186,7 +187,7 @@ function applyMode(next:'3d'|'text'|'loading'){
 }
 function textMode(explicit=false,message=''){
  generation++
- scene?.dispose();scene=undefined
+ stopMovement();scene?.dispose();scene=undefined
  if(explicit){preferredMode='text';write(MODE_KEY,preferredMode)}
  applyMode('text');renderTextMap();renderNearby()
  if(message)routeNotice(message+(reaction?' '+reactionNotice(reaction):''))
@@ -201,15 +202,15 @@ async function enter3d(explicit=false){
   const {WorldScene}=await import('./scene')
   if(mine!==generation)return
   const candidate=new WorldScene($('viewport'),save,{
-   position:move,nearby:renderNearby,
+   position:move,nearby:renderNearby,interact:runInteraction,
    unavailable:()=>{if(mine===generation)textMode(false,'3D is unavailable on this device. Continue the same story using text view.')},
-   metrics:(p50,p95)=>{$('metrics').textContent='Frame p50 '+p50.toFixed(1)+'ms · p95 '+p95.toFixed(1)+'ms'}
+   metrics:(p50,p95,scale,calls)=>{$('metrics').textContent='Frame p50 '+p50.toFixed(1)+'ms · p95 '+p95.toFixed(1)+'ms · scale '+scale.toFixed(2)+'×';$('metrics').title='Local frame intervals · '+calls+' draw calls; not a device benchmark'}
   },reduce.checked)
   if(mine!==generation){candidate.dispose();return}
   scene=candidate
   scene.setReaction(reaction)
   if(dialog.open)scene.setPaused(true)
-  applyMode('3d');renderNearby();routeNotice(reaction?reactionNotice(reaction):'You are ready to explore. Use movement controls, or switch to text view at any time.')
+  applyMode('3d');if(dialog.open)frameConversation();renderNearby();routeNotice(reaction?reactionNotice(reaction):'You are ready to explore. Use movement controls, or switch to text view at any time.')
   if(explicit)scene.focus()
  }catch{
   if(mine===generation)textMode(false,'3D could not start. You can complete the same adventure in text view.')
@@ -232,9 +233,24 @@ function runInteraction(){
  if(!target){routeNotice('Walk closer before interacting.');return}
  applyOutcome(interact(save,target.id))
 }
+function conversationTarget(){
+ const target=nearbyTarget(save.zone,save.position),npc=activeDialogue?DIALOGUES[activeDialogue].npc:undefined
+ return target&&npc===target.id?target:undefined
+}
+function frameConversation(){
+ if(!scene)return
+ const target=conversationTarget(),canvas=$('viewport').querySelector('canvas')
+ let inset=0
+ if(target&&canvas&&dialog.open&&mode==='3d'&&window.innerWidth>=1000){
+  const view=canvas.getBoundingClientRect(),card=dialog.getBoundingClientRect()
+  if(view.width&&card.left>view.left&&card.left<view.right&&card.top<view.bottom&&card.bottom>view.top)inset=(view.right-card.left)/view.width
+ }
+ scene.setConversationTarget(target,inset)
+}
 function showDialogue(id:keyof typeof DIALOGUES,message:string){
  const isRetry=dialog.open&&activeDialogue===id&&!!message
  const d=DIALOGUES[id];activeDialogue=id
+ dialog.dataset.worldMode=mode
  $('speaker-title').textContent=d.speaker
  // A wrong-door environmental clue can show Mame's contextual reaction
  // without pretending Mame is the speaker at the door itself.
@@ -259,13 +275,14 @@ function showDialogue(id:keyof typeof DIALOGUES,message:string){
  $('continue-dialogue').textContent=d.choices?'Pause conversation':'Continue exploring'
  if(!dialog.open){
   lastFocused=document.activeElement instanceof HTMLElement?document.activeElement:null
-  stopMovement();scene?.setPaused(true);dialog.showModal()
+  stopMovement();scene?.setPaused(true);dialog.showModal();frameConversation()
   $('speaker-title').focus({preventScroll:true})
  }else if(message){
+  frameConversation()
   // Feedback is live; focus the first answer so keyboard users can retry.
   const first=$('dialogue-options').querySelector<HTMLButtonElement>('button')
   first?.focus({preventScroll:true})
- }else $('speaker-title').focus({preventScroll:true})
+ }else{frameConversation();$('speaker-title').focus({preventScroll:true})}
 }
 $('typed-form').addEventListener('submit',event=>{
  event.preventDefault()
@@ -279,9 +296,9 @@ $('typed-form').addEventListener('submit',event=>{
 })
 function finishConversation(restoreFocus:boolean){
  const previous=lastFocused
- lastFocused=null;activeDialogue=undefined;scene?.setPaused(false);renderNearby()
+ lastFocused=null;activeDialogue=undefined;scene?.setConversationTarget(undefined);scene?.setPaused(false);renderNearby()
  if(!restoreFocus)return
- if(previous?.isConnected&&!(previous instanceof HTMLButtonElement&&previous.disabled))previous.focus({preventScroll:true})
+ if(previous?.isConnected&&!previous.hidden&&previous.getClientRects().length&&!(previous instanceof HTMLButtonElement&&previous.disabled))previous.focus({preventScroll:true})
  else if(mode==='3d')scene?.focus()
  else if(!$<HTMLButtonElement>('interact').disabled)$('interact').focus({preventScroll:true})
  else $('mode-text').focus({preventScroll:true})
@@ -307,21 +324,34 @@ $('mode-text').onclick=()=>textMode(true,'Text view selected. You can walk to ea
 reduce.onchange=()=>scene?.setReducedMotion(reduce.checked)
 $('turn-left').onclick=()=>scene?.rotate(Math.PI/6)
 $('turn-right').onclick=()=>scene?.rotate(-Math.PI/6)
+$('zoom-in').onclick=()=>scene?.adjustZoom(-.65)
+$('zoom-out').onclick=()=>scene?.adjustZoom(.65)
 $('celebrate').onclick=()=>scene?.celebrate()
 $('restart').onclick=()=>{
  if(!confirm('Restart only this Hibiki World mission? Your regular Hibiki progress is not affected.'))return
  reaction=undefined;stopMovement();save=initialSave();persist();scene?.setSave(save,true);scene?.setReaction(reaction);updateHud();routeNotice('A fresh first day begins at the station.')
 }
 type Control='forward'|'backward'|'left'|'right'|'run'
+const releasePads:(()=>void)[]=[]
 for(const button of document.querySelectorAll<HTMLButtonElement>('[data-control]')){
  const control=button.dataset.control as Control
- let timer:number|undefined
- const press=()=>{scene?.setControl(control,true);button.classList.add('held')}
- const release=()=>{if(timer!==undefined){clearTimeout(timer);timer=undefined}scene?.setControl(control,false);button.classList.remove('held')}
+ let timer:number|undefined,pressedScene:WorldScene|undefined,activePointer:number|undefined
+ const source='pad:'+control
+ const press=()=>{pressedScene=scene;pressedScene?.setControl(control,true,source);button.classList.add('held')}
+ const release=()=>{
+  if(timer!==undefined){clearTimeout(timer);timer=undefined}
+  pressedScene?.setControl(control,false,source);pressedScene=undefined
+  const pointer=activePointer;activePointer=undefined
+  if(pointer!==undefined&&button.hasPointerCapture(pointer)){try{button.releasePointerCapture(pointer)}catch{/* Pointer already canceled. */}}
+  button.classList.remove('held')
+ }
+ releasePads.push(release)
  button.addEventListener('pointerdown',event=>{
-  event.preventDefault();button.setPointerCapture(event.pointerId);press()
+  if(activePointer!==undefined)return
+  event.preventDefault();release();activePointer=event.pointerId;button.setPointerCapture(event.pointerId);press()
  })
- button.addEventListener('pointerup',release);button.addEventListener('pointercancel',release);button.addEventListener('lostpointercapture',release)
+ const releasePointer=(event:PointerEvent)=>{if(event.pointerId===activePointer)release()}
+ button.addEventListener('pointerup',releasePointer);button.addEventListener('pointercancel',releasePointer);button.addEventListener('lostpointercapture',releasePointer)
  button.addEventListener('click',event=>{
   if(event.detail!==0)return
   release();press();timer=window.setTimeout(release,220)
@@ -342,19 +372,20 @@ window.addEventListener('keydown',e=>{
  if(mode!=='3d')return
  // Letter controls remain usable after clicking a HUD control or opening a
  // note. Leave native arrow-key navigation on interactive elements intact.
- if(key.startsWith('arrow')&&e.target instanceof HTMLElement&&e.target.closest('input,select,textarea,button,a,summary,[contenteditable]')&&!e.target.closest('#interact,#controls'))return
+ if(key.startsWith('arrow')&&e.target instanceof HTMLElement&&e.target.closest('input,select,textarea,button,a,summary,[contenteditable]')&&!e.target.closest('#interact,#controls,.world-target-cue'))return
  const control=keys[key]
- if(control){if(key!=='shift')e.preventDefault();if(!e.repeat)scene?.setControl(control,true)}
+ if(control){if(key!=='shift')e.preventDefault();if(!e.repeat)scene?.setControl(control,true,'key:'+(e.code||key))}
  else if(key==='q'||key==='r'){e.preventDefault();if(!e.repeat)scene?.rotate(key==='q'?Math.PI/6:-Math.PI/6)}
+ else if((key==='+'||key==='='||key==='-')&&e.target instanceof HTMLElement&&e.target.closest('canvas,#controls')){e.preventDefault();if(!e.repeat)scene?.adjustZoom(key==='-'?.65:-.65)}
 })
-window.addEventListener('keyup',e=>{const control=keys[e.key.toLowerCase()];if(control)scene?.setControl(control,false)})
+window.addEventListener('keyup',e=>{const control=keys[e.key.toLowerCase()];if(control)scene?.setControl(control,false,'key:'+(e.code||e.key.toLowerCase()))})
 function stopMovement(){
- scene?.clearControls()
- document.querySelectorAll('.held').forEach(e=>e.classList.remove('held'))
+ scene?.clearControls();releasePads.forEach(release=>release())
 }
 window.addEventListener('blur',stopMovement)
-document.addEventListener('visibilitychange',()=>{if(document.hidden){stopMovement();persist()}})
-window.addEventListener('pagehide',()=>{persist();generation++;scene?.dispose(false);scene=undefined})
+document.addEventListener('visibilitychange',()=>{scene?.resetClock();if(document.hidden){stopMovement();persist()}})
+window.addEventListener('resize',()=>{if(dialog.open)frameConversation()})
+window.addEventListener('pagehide',()=>{stopMovement();persist();generation++;scene?.dispose(false);scene=undefined})
 // A page retained in the back-forward cache must restart its renderer on restoration.
 window.addEventListener('pageshow',event=>{
  if(!event.persisted)return
