@@ -1,6 +1,6 @@
-# Hibiki World — Product Requirements (draft v0.2)
+# Hibiki World — Product Requirements (draft v0.3)
 
-**Status:** Balanced life-sim direction and cute original character style selected by product owner. Detailed mechanics and first implementation slice remain a design proposal under review.
+**Status:** Product owner selected balanced cozy life-sim, cute original mascot art, authored Japanese conversations for the first release, and dynamic emotional personalities. First implementation slice and remaining detailed choices are under concept review.
 **Product:** Hibiki (existing Japanese N3 practice and N4 review).
 **Design principle:** A real game in which understanding Japanese changes what the player can do, rather than a quiz with a 3D background.
 
@@ -38,6 +38,32 @@ Recognizable silhouettes and accessories help identify roles without relying onl
 
 The town resembles a handcrafted miniature diorama: rounded buildings, pastel but high-contrast readable signs, soft lighting, clean sidewalks, schoolyard, tiny garden, comfortable ambient animation. Japanese signage is actual reviewed text, not a decorative glyph texture. Key interactions have explicit text/visual cues and reduced-motion alternatives. Mood is cheerful and cozy, not childish or distracting.
 
+### Emotional life and character design
+
+**Owner-selected requirement:** every cute chubby mascot has a recognizable personality and a dynamic emotional life. Emotions must change across conversations, activities, and story moments, not merely serve as a static character color or label. The direction is inspired by the general idea of expressive personified emotions; all characters, shapes, names, palettes, scripts and animation designs remain original.
+
+**Personality is not the same as mood.** Each NPC has stable traits (e.g. curious/energetic, patient/organized, warm/practical, shy/observant) that influence their conversational style and how strongly they react. The current emotional state is a separate story-driven value. Any NPC can experience different emotions without losing their personality. Use a small authored state model first, with understandable event triggers, transitions, intensity levels, and a recovery path; avoid opaque or random punishments.
+
+| Emotional state | Cute readable expression and movement | Dialogue/behavior example |
+| --- | --- | --- |
+| Calm / neutral | Breathing, little head tilt or slow blink | Greets the player in its own familiar style |
+| Happy / excited | Bright eyes, raised cheek, tiny hop or happy spin | Celebrates a useful discovery, a completed mission or a reunion |
+| Sad / disappointed | Soft drooping eyelids, little body slump, gentle sigh | Explains a lost item or a plan that did not work; lets the player help if appropriate |
+| Angry / frustrated | Comically puffed cheeks, furrowed brows, tiny stomp | Reacts to a believable story obstacle, not to the learner's language mistakes |
+| Worried / shy | Small nervous wiggle, tucked arms, blush, glance aside | Hesitates, asks a polite question or seeks reassurance |
+| Surprised / confused | Big round eyes, brief backward bob, tilted head | Responds when the player shares unexpected information or asks for clarification |
+| Relieved / proud | Relaxed smile, little exhale, upright bounce | Acknowledges how a story problem was solved |
+
+No threatening caricatures, humiliation, aggressive punishments, or pressure to keep playing. Nonverbal emotional cues are supported by clear optional text captions (e.g. "looks worried") so understanding does not depend on color, audio, or subtle movement. The reduced-motion path preserves meaningful expressions and dialogue rather than requiring animated cues. A player's mistake is met with a supportive correction; emotions arise from story events and personality, not a punishment for choosing the wrong answer or missing a real-world session. No claims of real sentience or emotional dependence.
+
+**Proposed personality profiles:**
+- Haru: the player remains self-directed; selectable celebration animation/emote, no forced player mood.
+- Mame: upbeat, curious, easily surprised; expresses excitement about new discoveries, worried when lost, relief when helped.
+- Mochi-sensei: patient, organized, gently flustered by a misplaced teaching item; proud of student progress.
+- Poko: practical, warm and sometimes comically grumpy about an interrupted delivery; cheers up with clear resolution.
+
+**Behavior contract:** authored dialogue nodes can declare prerequisites, emotion cues, relevant personality-specific wording and observable next state. Quest actions can trigger emotional transitions. Emotional expression changes neither objective language correctness nor a player's core study progress. State is reproducible and resumes with the quest where needed; dialogue replay cannot stack rewards or trap the player in a bad mood. In the initial release, implement a compact set of expressions and a short meaningful emotional arc (e.g. Mame is worried/confused, becomes relieved, then happy after a useful conversation). Additional moods and deeper relationship arcs expand after the first slice works; do not require a full autonomous simulation or separate generative model for release.
+
 ### Core game loop and world systems
 
 | System | Rule and experience |
@@ -55,11 +81,11 @@ The town resembles a handcrafted miniature diorama: rounded buildings, pastel bu
 
 The player walks to school to meet Mame. The teacher gives a short explanation of a polite request, then asks them to pick up an item at a konbini. The NPC supplies a Japanese direction or an instruction for finding the item. The player must use that information to locate and interact with the right shelf, make an appropriate request, and return to class. A misunderstanding triggers a helpful clue and retry. Mame remembers the completed mission and has a new line the next time they meet. Later the same expression appears in a different conversation or a recall opportunity, testing transfer rather than memorizing a single script.
 
-The first vertical slice remains smaller than this full loop: station → school → classroom, with one complete information-gap task. The convenience store and deeper character arcs are the next natural expansion, not part of the first code PR.
+The first vertical slice remains smaller than this full loop: station → school → classroom, with one complete information-gap task and a visible emotional arc. Provide two plausible classroom doors/destinations so the clue changes a genuine spatial decision, even if only the correct classroom has a complete interior. The convenience store and deeper character arcs are the next natural expansion, not part of the first code PR.
 
 ### Conversation roadmap
 
-Begin with authored, reviewable Japanese interactions, choices and limited typed variants so the experience actually teaches correctly. Add more open-ended typed NPC conversation only after testing objective completion and correction accuracy. Long-term optional generative NPC and voice support can make the town feel more alive; the teacher's learning rubric stays grounded in reviewed material and correctness is not entrusted to unconstrained generation. Define accessible text alternatives, budget, privacy consent, latency limits, hallucination evaluation and service failure fallback before integrating any paid or remote AI/speech service. Never block normal Hibiki if that service is unavailable.
+The owner chose authored conversations first. Begin with reviewable Japanese interactions, choices and limited typed variants so the experience actually teaches correctly. Add more open-ended typed NPC conversation only after testing objective completion and correction accuracy. Long-term optional generative NPC and voice support can make the town feel more alive; the teacher's learning rubric stays grounded in reviewed material and correctness is not entrusted to unconstrained generation. Define accessible text alternatives, budget, privacy consent, latency limits, hallucination evaluation and service failure fallback before integrating any paid or remote AI/speech service. Never block normal Hibiki if that service is unavailable.
 
 ## 2. First playable vertical slice — "First day at school"
 
@@ -129,6 +155,7 @@ Verified starting point: React + TypeScript + Vite, Firebase Hosting/Auth/Firest
 | H-08 | Guest vs signed-in study | World does not expose another profile's data, modify core card IDs or reset mock timers; existing tests pass |
 | H-09 | Production release | CI matches the exact reviewed commit; custom and default hosts match deployed build; no unrelated infrastructure change |
 | H-10 | Character and world art | Original chubby mascot silhouettes are distinguishable by shape/accessory, expressive animation reflects dialogue state, readable Japanese environmental signs, and controls remain usable on desktop/mobile |
+| H-11 | NPC emotional arc and personality | Sequence a story trigger, worried/confused state, helpful conversation and visibly relieved/happy state; authored wording and expressions match persona; refresh and revisit preserve intended quest state; a learner error receives supportive retry and never creates a punitive mood or duplicate reward; text/reduced-motion cues convey the same information |
 
 ## 7. Agentic delivery operating agreement
 
@@ -150,4 +177,4 @@ PR workflow:
 
 ## 8. Decisions proposed for product-owner review
 
-Confirmed direction: balanced cozy life-sim, cute chubby original 3D mascot characters, and strict preservation of all existing Hibiki study functionality. Recommended first implementation: the school/neighborhood vertical slice, authored Japanese dialogue and one classroom mission. Final visual concept, conversation priorities, character designs, content pack and performance reference device remain open until the concept is approved; no implementation or merge during refinement.
+Confirmed direction: balanced cozy life-sim, cute chubby original 3D mascot characters with distinct and dynamic personalities/emotions, authored Japanese conversations first, and strict preservation of all existing Hibiki study functionality. Recommended first implementation: the school/neighborhood vertical slice with one classroom mission and an emotional NPC arc. Default session proposal: a suggested class/quest agenda gives purpose but free exploration is always possible; the virtual day advances with story/mission state, not a real-world obligation. Final art details, content pack and performance reference device remain open until the concept is approved; no implementation or merge during refinement.
