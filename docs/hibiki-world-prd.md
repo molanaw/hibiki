@@ -32,7 +32,8 @@ Proposed character concepts (names and visual details are creative working propo
 - **Haru, the player:** a puffy ivory cloud-shaped creature with a little backpack and stubby feet; cozy bounce with each step.
 - **Mame, a fellow student:** a mint bean-shaped round little creature with an oversized school bag; curious tilt and happy hop.
 - **Mochi-sensei:** a round lavender marshmallow-like teacher with tiny round glasses and a miniature chalkboard pointer; gentle nod, encouraging clap.
-- **Poko, the shopkeeper:** a peach-colored pear-shaped puff with an apron; warm wave and small surprised bounce.
+- **Poko, the future shopkeeper:** a peach-colored pear-shaped puff with an apron; warm wave and small surprised bounce.
+- **Tama, station attendant:** a sky-blue round puff with a tiny conductor cap and ticket pouch; an original visual concept to build for the first station quest.
 
 Recognizable silhouettes and accessories help identify roles without relying only on color. The player and NPCs have an original shared visual language, but distinct personalities. Key mood animations: idle breathing, walk/waddle, sprint/comedic bounce, greeting, thinking, pleased, confused, and celebration. Camera framing should make the anatomy read as chubby and cute from behind and in dialogue close-up. Use expressive animation rather than photorealism or complex facial rigs; start with lightweight original geometries/materials and replace with original licensed/created meshes only when useful. Keep asset provenance.
 
@@ -61,8 +62,9 @@ No threatening caricatures, humiliation, aggressive punishments, or pressure to 
 - Mame: upbeat, curious, easily surprised; expresses excitement about new discoveries, worried when lost, relief when helped.
 - Mochi-sensei: patient, organized, gently flustered by a misplaced teaching item; proud of student progress.
 - Poko: practical, warm and sometimes comically grumpy about an interrupted delivery; cheers up with clear resolution.
+- Tama: conscientious and helpful, concerned when a newcomer looks lost, pleased after giving useful directions.
 
-**Behavior contract:** authored dialogue nodes can declare prerequisites, emotion cues, relevant personality-specific wording and observable next state. Quest actions can trigger emotional transitions. Emotional expression changes neither objective language correctness nor a player's core study progress. State is reproducible and resumes with the quest where needed; dialogue replay cannot stack rewards or trap the player in a bad mood. In the initial release, implement a compact set of expressions and a short meaningful emotional arc (e.g. Mame is worried/confused, becomes relieved, then happy after a useful conversation). Additional moods and deeper relationship arcs expand after the first slice works; do not require a full autonomous simulation or separate generative model for release.
+**Behavior contract:** authored dialogue nodes can declare prerequisites, emotion cues, relevant personality-specific wording and observable next state. Quest actions can trigger emotional transitions. Emotional expression changes neither objective language correctness nor a player's core study progress. State is reproducible and resumes with the quest where needed; dialogue replay cannot stack rewards or trap the player in a bad mood. In the initial release, implement a compact set of reusable expressions: every included NPC has stable personality and at least one contextual mood transition beyond neutral with an observable consequence in wording or animation. Mame additionally has a short meaningful emotional arc (worried/confused → relieved → happy after a useful conversation). Tama becomes pleased when orientation succeeds; Mochi-sensei becomes proud when the classroom objective is complete. These are examples of authored transitions, not scripted mandatory personality extremes. Additional moods and deeper relationship arcs expand after the first slice works; do not require a full autonomous simulation or separate generative model for release.
 
 ### Core game loop and world systems
 
@@ -155,7 +157,7 @@ Verified starting point: React + TypeScript + Vite, Firebase Hosting/Auth/Firest
 | H-08 | Guest vs signed-in study | World does not expose another profile's data, modify core card IDs or reset mock timers; existing tests pass |
 | H-09 | Production release | CI matches the exact reviewed commit; custom and default hosts match deployed build; no unrelated infrastructure change |
 | H-10 | Character and world art | Original chubby mascot silhouettes are distinguishable by shape/accessory, expressive animation reflects dialogue state, readable Japanese environmental signs, and controls remain usable on desktop/mobile |
-| H-11 | NPC emotional arc and personality | Sequence a story trigger, worried/confused state, helpful conversation and visibly relieved/happy state; authored wording and expressions match persona; refresh and revisit preserve intended quest state; a learner error receives supportive retry and never creates a punitive mood or duplicate reward; text/reduced-motion cues convey the same information |
+| H-11 | NPC emotional arc and personality | Each of the 3 included NPCs has a distinct stable persona and at least one contextual, visible non-neutral mood transition, with matching wording/text/reduced-motion cue. Verify Mame's fuller worried/confused → relieved/happy arc after a useful conversation; refresh and revisit preserve intended quest state; learner error receives supportive retry and never creates a punitive mood or duplicate reward; player emotes stay optional |
 
 ## 7. Agentic delivery operating agreement
 
