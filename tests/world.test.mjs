@@ -36,7 +36,7 @@ test('first-day exploration, emotional progression, retry and one completion',()
  assert.equal(q.mood(s.phase,'tama'),'calm')
  assert.equal(q.mood(s.phase,'mame'),'worried')
  assert.equal(q.interact(s,'door-b').dialogue,undefined)
- assert.equal(meet(s,'door-b').dialogue,'door-locked')
+ assert.equal(meet(s,'door-b').dialogue,'door-orientation')
  const earlyMame=walk(s,'mame')
  const gated=q.interact(earlyMame,'mame')
  assert.equal(gated.dialogue,'mame-orientation')
@@ -114,4 +114,39 @@ test('every in-range NPC or door gives a dialogue or visible transition without 
    }
   }
  }
+})
+
+test('mission order is explicit and flavor reactions are contextual, phase-bound and never persisted',()=>{
+ let s=q.initialSave()
+ for(const target of ['mame','door-a','door-b']){
+  const at=walk(s,target),o=q.interact(at,target)
+  assert.match(q.prerequisite(at,target),/Mission order.*Meet Tama/)
+  assert.equal(o.feedback,q.prerequisite(at,target));assert.deepEqual(o.save,at)
+  assert.equal(q.DIALOGUES[o.dialogue].choices,undefined)
+ }
+ const early=meet(s,'mame'),sad=q.reactionAfter(undefined,early)
+ assert.equal(q.mood(s.phase,'mame',sad),'sad')
+ assert.equal(q.mood(s.phase,'tama',sad),'calm')
+ assert.equal(q.mood(q.parseSave(JSON.stringify(early.save)).phase,'mame'),'worried')
+ assert.equal('reaction' in early.save,false)
+ const retry=q.answer(s,'tama-intro','other')
+ assert.equal(retry.reaction,undefined);assert.equal(q.reactionAfter(sad,retry),sad)
+ const afterTama=q.answer(s,'tama-intro','yes-school');s=afterTama.save
+ assert.equal(q.reactionAfter(sad,afterTama),undefined);assert.equal(q.mood(s.phase,'mame',sad),'worried')
+ for(const target of ['door-a','door-b']){
+  const at=walk(s,target),o=q.interact(at,target)
+  assert.equal(o.dialogue,'door-locked');assert.match(o.feedback,/Mission order.*Help Mame/);assert.deepEqual(o.save,at)
+ }
+ const beforeHelp=meet(s,'mame');assert.equal(beforeHelp.dialogue,'mame-help')
+ const wrongReply=q.answer(beforeHelp.save,'mame-help','leave');assert.equal(wrongReply.reaction,undefined)
+ assert.equal(q.mood(wrongReply.save.phase,'mame'),'worried')
+ s=q.answer(beforeHelp.save,'mame-help','help').save
+ assert.equal(q.mood(s.phase,'mame'),'relieved')
+ const wrongDoor=meet(s,'door-a'),grumpy=q.reactionAfter(undefined,wrongDoor)
+ assert.equal(q.mood(wrongDoor.save.phase,'mame',grumpy),'grumpy');assert.match(wrongDoor.feedback,/not at you/)
+ assert.equal(wrongDoor.save.phase,'find-door');assert.equal(wrongDoor.save.zone,'town');assert.equal('reaction' in wrongDoor.save,false)
+ const recheck=meet(wrongDoor.save,'mame');assert.equal(recheck.dialogue,'mame-clue');assert.equal(q.reactionAfter(grumpy,recheck),undefined)
+ const entered=meet(wrongDoor.save,'door-b');assert.equal(q.reactionAfter(grumpy,entered),undefined)
+ assert.equal(q.mood(entered.save.phase,'mame',grumpy),'happy');assert.equal(entered.save.phase,'class-comprehension')
+ assert.equal(meet(entered.save,'sensei').dialogue,'sensei-first')
 })

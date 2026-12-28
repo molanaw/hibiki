@@ -6,7 +6,9 @@ export const STORAGE_KEY = 'hibiki-world:guest:v1'
 export const PHASES = ['orientation', 'help-mame', 'find-door', 'class-comprehension', 'class-response', 'complete'] as const
 export type Phase = typeof PHASES[number]
 export type Zone = 'town' | 'classroom'
-export type Mood = 'calm' | 'pleased' | 'worried' | 'relieved' | 'happy' | 'proud'
+export type Mood = 'calm' | 'pleased' | 'worried' | 'sad' | 'grumpy' | 'relieved' | 'happy' | 'proud'
+// A flavor reaction is deliberately session-local, never part of WorldSave.
+export type StoryReaction = {npc:'mame'; mood:'sad'|'grumpy'; phase:Phase}
 export type Target = 'tama' | 'mame' | 'door-a' | 'door-b' | 'sensei' | 'exit'
 export type Position = { x: number; z: number; yaw: number }
 export type WorldSave = { version: 1; phase: Phase; zone: Zone; position: Position; review: ReviewKey[] }
@@ -27,14 +29,15 @@ export const mission: Record<Phase, string> = {
  'class-response': 'Tell Mochi-sensei tomorrow’s arrangement.',
  complete: 'First day complete! Explore, revisit your notes or replay.',
 }
-export function mood(phase: Phase, npc: 'tama'|'mame'|'sensei'): Mood {
+export function mood(phase: Phase, npc: 'tama'|'mame'|'sensei', reaction?:StoryReaction): Mood {
+ if(reaction?.phase===phase&&reaction.npc===npc)return reaction.mood
  const i = PHASES.indexOf(phase)
  return npc === 'tama' ? (i > 0 ? 'pleased' : 'calm')
   : npc === 'sensei' ? (phase === 'complete' ? 'proud' : 'calm')
   : i >= 3 ? 'happy' : i >= 2 ? 'relieved' : 'worried'
 }
 export const MOOD_TEXT: Record<Mood,string> = {
- calm:'calm', pleased:'pleased', worried:'worried', relieved:'relieved', happy:'happy', proud:'proud',
+ calm:'calm', pleased:'pleased', worried:'worried', sad:'sad', grumpy:'grumpy', relieved:'relieved', happy:'happy', proud:'proud',
 }
 
 export type TargetPoint = {id: Target; label: string; x: number; z: number; radius: number}
@@ -178,7 +181,7 @@ export function parseSave(raw: string | null): WorldSave {
 function withReview(s:WorldSave,key:ReviewKey):WorldSave {
  return s.review.includes(key)?s:{...s,review:[...s.review,key]}
 }
-type DialogueId = 'tama-intro'|'tama-after'|'mame-orientation'|'mame-help'|'mame-clue'|'mame-after'|'door-a'|'door-locked'|'sensei-first'|'sensei-response'|'sensei-done'
+type DialogueId = 'tama-intro'|'tama-after'|'mame-orientation'|'mame-help'|'mame-clue'|'mame-after'|'door-a'|'door-orientation'|'door-locked'|'sensei-first'|'sensei-response'|'sensei-done'
 export type Choice = {id:string;jp:string}
 type Dialogue = {
  id:DialogueId; speaker:string; npc?:'tama'|'mame'|'sensei'; jp:string; reading:string; en:string; idn:string; hint:string; choices?:Choice[]; typed?:boolean
@@ -195,8 +198,8 @@ export const DIALOGUES: Record<DialogueId,Dialogue> = {
   en:'Great! The school is further down this road. Take care.',idn:'Bagus! Sekolah ada di ujung jalan ini. Hati-hati.',hint:'Follow the paved road toward the school. Mame is in the schoolyard.',
  },
  'mame-orientation':{
-  id:'mame-orientation',speaker:'Mame',npc:'mame',jp:'あれ、初めて来たの？ まず駅のタマさんに話しかけてみて。ここで待ってるね。',reading:'あれ、はじめて きたの？ まず えきの タマさんに はなしかけてみて。ここで まってるね。',
-  en:'Oh, is this your first time here? Try talking to Tama at the station first. I’ll wait here.',idn:'Oh, ini pertama kalinya kamu di sini? Coba bicara dengan Tama di stasiun dulu. Aku akan menunggu di sini.',hint:'Meet Tama at the station first; Mame will be here.',
+  id:'mame-orientation',speaker:'Mame',npc:'mame',jp:'うう……一人だと心細いな。先に駅のタマさんに会ってきてくれる？ ここで待ってるね。',reading:'うう……ひとりだと こころぼそいな。さきに えきの タマさんに あってきてくれる？ ここで まってるね。',
+  en:'Aw… I feel uneasy on my own. Could you go see Tama at the station first? I’ll wait here.',idn:'Huhu… Aku merasa cemas sendirian. Bisa temui Tama di stasiun dulu? Aku akan menunggu di sini.',hint:'Meet Tama at the station first; Mame will be here.',
  },
  'mame-help':{
   id:'mame-help',speaker:'Mame',npc:'mame',jp:'うーん、どっちの教室かな……。先生からメモをもらったんだけど、いっしょに見てくれる？',reading:'うーん、どっちの きょうしつかな……。せんせいから メモを もらったんだけど、いっしょに みてくれる？',
@@ -214,6 +217,10 @@ export const DIALOGUES: Record<DialogueId,Dialogue> = {
  'door-a':{
   id:'door-a',speaker:'Classroom A',jp:'あれ？ こちらは左の教室です。メモをもう一度見てみよう。',reading:'あれ？ こちらは ひだりの きょうしつです。メモを もういちど みてみよう。',
   en:'Oh? This is the classroom on the left. Let’s look at the note again.',idn:'Oh? Ini kelas sebelah kiri. Mari lihat catatannya lagi.',hint:'The note is still in the mission journal. Neither door costs points.',
+ },
+ 'door-orientation':{
+  id:'door-orientation',speaker:'School',jp:'教室に入る前に、まず駅のタマさんに会いましょう。',reading:'きょうしつに はいる まえに、まず えきの タマさんに あいましょう。',
+  en:'Before entering a classroom, let’s meet Tama at the station first.',idn:'Sebelum masuk kelas, mari temui Tama di stasiun terlebih dahulu.',hint:'Meet Tama, then help Mame check the note before entering the classroom.',
  },
  'door-locked':{
   id:'door-locked',speaker:'School',jp:'教室に入る前に、マメさんとメモを確認しましょう。',reading:'きょうしつに はいる まえに、マメさんと メモを かくにんしましょう。',
@@ -234,19 +241,36 @@ export const DIALOGUES: Record<DialogueId,Dialogue> = {
   en:'Wonderful! You conveyed an arranged plan. That is all for today. Well done!',idn:'Luar biasa! Kamu berhasil menyampaikan rencana yang sudah ditetapkan. Pelajaran hari ini selesai. Kerja bagus!',hint:'Review the expression in your World journal, or return to the regular Hibiki grammar practice.',
  },
 }
-export type Outcome = {save:WorldSave;dialogue?:DialogueId;feedback?:string}
+export type Outcome = {save:WorldSave;dialogue?:DialogueId;feedback?:string;reaction?:StoryReaction|null}
+/** A phase-bound reaction may persist during exploration/mode switching, not refresh or progress. */
+export const GRUMPY_NOTICE='These doors are confusing! Mame is a little grumpy at the signs, not at you. Check her note and try again.'
+export function reactionNotice(reaction:StoryReaction):string {
+ return reaction.mood==='sad'?'Mission order · Meet Tama at the station first; Mame will be here.':GRUMPY_NOTICE
+}
+export function reactionAfter(previous:StoryReaction|undefined,outcome:Outcome):StoryReaction|undefined {
+ const next=outcome.reaction===undefined?previous:outcome.reaction??undefined
+ return next?.phase===outcome.save.phase?next:undefined
+}
+/** Keep the order explicit at the prompt and inside every blocked conversation. */
+export function prerequisite(s:WorldSave,target:Target):string|undefined {
+ if(s.phase==='orientation'&&(target==='mame'||target==='door-a'||target==='door-b'))return 'Mission order · Meet Tama at the station first; Mame will be here.'
+ if(s.phase==='help-mame'&&(target==='door-a'||target==='door-b'))return 'Mission order · Help Mame check the note before entering a classroom.'
+}
+
 
 /** Open an interaction only within actual world proximity. */
 export function interact(s:WorldSave,target:Target):Outcome {
  if (nearbyTarget(s.zone,s.position)?.id!==target) return {save:s,feedback:'Walk closer to interact.'}
  switch(target){
   case 'tama': return {save:s,dialogue:s.phase==='orientation'?'tama-intro':'tama-after'}
-  case 'mame': return s.phase==='orientation'?{save:s,dialogue:'mame-orientation',feedback:'Meet Tama at the station first; Mame will be here.'}:
-   {save:s,dialogue:s.phase==='help-mame'?'mame-help':s.phase==='find-door'?'mame-clue':'mame-after'}
-  case 'door-a': return PHASES.indexOf(s.phase)<2?{save:s,dialogue:'door-locked'}:
-   {save:s.phase==='find-door'?withReview(s,'directions'):s,dialogue:'door-a'}
+  case 'mame': return s.phase==='orientation'?{save:s,dialogue:'mame-orientation',feedback:prerequisite(s,target),reaction:{npc:'mame',mood:'sad',phase:s.phase}}:
+   {save:s,dialogue:s.phase==='help-mame'?'mame-help':s.phase==='find-door'?'mame-clue':'mame-after',reaction:null}
+  case 'door-a':
+   if(PHASES.indexOf(s.phase)<2)return {save:s,dialogue:s.phase==='orientation'?'door-orientation':'door-locked',feedback:prerequisite(s,target)}
+   return s.phase==='find-door'?{save:withReview(s,'directions'),dialogue:'door-a',reaction:{npc:'mame',mood:'grumpy',phase:s.phase},feedback:GRUMPY_NOTICE}:
+    {save:s,dialogue:'door-a'}
   case 'door-b':
-   if(PHASES.indexOf(s.phase)<2)return {save:s,dialogue:'door-locked'}
+   if(PHASES.indexOf(s.phase)<2)return {save:s,dialogue:s.phase==='orientation'?'door-orientation':'door-locked',feedback:prerequisite(s,target)}
    return {save:{...s,phase:s.phase==='find-door'?'class-comprehension':s.phase,zone:'classroom',position:{...SPAWN.classroom}},
     feedback:s.phase==='find-door'?'Mame found the classroom with you! Find Mochi-sensei.':'Welcome back to the classroom.'}
   case 'sensei':

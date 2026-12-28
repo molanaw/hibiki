@@ -1,7 +1,7 @@
 /** Original procedural mascot and neighborhood geometry; no external assets. */
 import * as THREE from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
-import {MAP, movePosition, nearbyTarget, mood, cameraFor, cameraPlayerClear, cameraOpenSide, type Mood, type Position, type WorldSave, type Zone, type TargetPoint} from './quest'
+import {MAP, movePosition, nearbyTarget, mood, cameraFor, cameraPlayerClear, cameraOpenSide, type Mood, type StoryReaction, type Position, type WorldSave, type Zone, type TargetPoint} from './quest'
 
 type Control = 'forward'|'backward'|'left'|'right'|'run'
 type Callbacks = {
@@ -12,14 +12,14 @@ type Callbacks = {
 }
 type Rig = {
  root:THREE.Group; body:THREE.Group; eyes:THREE.Mesh[]; glints:THREE.Mesh[]; brows:THREE.Mesh[];
- smile:THREE.Mesh; frown:THREE.Mesh; mouth:THREE.Mesh; feet:THREE.Group[];
+ smile:THREE.Mesh; frown:THREE.Mesh; mouth:THREE.Mesh; pout:THREE.Mesh; tears:THREE.Mesh[]; feet:THREE.Group[];
  arms:THREE.Group[]; kind:'haru'|'tama'|'mame'|'sensei'; shadow:THREE.Mesh
 }
 const color = {
- ivory:0xfff5df, blue:0x9acfe7, mint:0x94d4b3, lavender:0xc0b2e0,
- ink:0x263749, peach:0xf2b6a7, paper:0xfff7e8, darkGreen:0x2e6656, teal:0x307f89,
- ochre:0xe7b850, grass:0xcadfb8, road:0xf0ddbd, stone:0xe7e6d7, wood:0xb58b62,
- school:0xf4d8b6, roof:0x699b9f, trim:0xfdf3d9,
+ ivory:0xfaf3e7, blue:0x9acfe7, mint:0x94d4b3, lavender:0xc0b2e0,
+ ink:0x263749, peach:0xf2b6a7, paper:0xf5f9f8, darkGreen:0x2e6656, teal:0x307f89,
+ ochre:0xe7b850, grass:0xcde8da, road:0xf0f3f0, stone:0xd8e5e5, wood:0xb5b2a6,
+ school:0xf3f6f5, roof:0x91b7cd, trim:0xf9fbfa,
 }
 const material = (c:number,roughness=.86)=>new THREE.MeshStandardMaterial({color:c,roughness})
 function mesh(g:THREE.BufferGeometry,m:THREE.Material,p:THREE.Object3D,x=0,y=0,z=0){
@@ -43,7 +43,7 @@ function curve(p:THREE.Object3D,points:number[][],r:number,m:THREE.Material){
  return mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(a=>new THREE.Vector3(...a as [number,number,number]))),12,r,6,false),m,p)
 }
 function sign(p:THREE.Object3D,text:string,w:number,h:number,x:number,y:number,z:number,
- background='#fff5df',foreground='#284e47',rotation=0){
+ background='#f6faf9',foreground='#284e47',rotation=0){
  const canvas=document.createElement('canvas');canvas.width=512;canvas.height=256
  const ctx=canvas.getContext('2d')!
  ctx.fillStyle=background;ctx.fillRect(0,0,512,256)
@@ -58,14 +58,14 @@ function sign(p:THREE.Object3D,text:string,w:number,h:number,x:number,y:number,z
 function tree(p:THREE.Object3D,x:number,z:number,scale=1){
  const group=new THREE.Group();group.position.set(x,0,z);group.scale.setScalar(scale);p.add(group)
  cylinder(group,.11,.16,1.1,material(color.wood),0,.55,0)
- orb(group,.62,material(0x86bb8a),0,1.35,0,1,1.1,1)
- orb(group,.48,material(0xa5ca8d),-.37,1.18,.14)
- orb(group,.41,material(0x9fcf91),.39,1.4,0)
+ orb(group,.62,material(0x85bfa8),0,1.35,0,1,1.1,1)
+ orb(group,.48,material(0xa7d1b9),-.37,1.18,.14)
+ orb(group,.41,material(0x9dcbb6),.39,1.4,0)
 }
 function flower(p:THREE.Object3D,x:number,z:number,c:number){
- cylinder(p,.023,.025,.25,material(0x779a65),x,.2,z)
+ cylinder(p,.023,.025,.25,material(0x729e88),x,.2,z)
  orb(p,.09,material(c),x,.34,z,1,.55,1)
- orb(p,.034,material(0xffe0a1),x,.39,z)
+ orb(p,.034,material(0xf4e3ac),x,.39,z)
 }
 function bench(p:THREE.Object3D,x:number,z:number){
  const m=material(color.wood),leg=material(0x5d7768)
@@ -77,9 +77,12 @@ function bench(p:THREE.Object3D,x:number,z:number){
 function town(p:THREE.Group){
  const mGrass=material(color.grass),mRoad=material(color.road),mStone=material(color.stone),
   mWood=material(color.wood),mTrim=material(color.trim),mRoof=material(color.roof),mSchool=material(color.school),
-  mWindow=material(0x8dbec7),mDoor=material(0x8b9a80),mWhite=material(0xfff9eb)
+  mWindow=material(0xa0c5d7),mDoor=material(0x99bed1),mWhite=material(0xf9fbfa)
  box(p,23,.20,25,mGrass,0,-.10,1)
  box(p,4.8,.05,18.9,mRoad,0,.015,1.3)
+ // Quiet cool-gray paving joints define the off-white path without a yellow cast.
+ const seam=material(0xdce6e4)
+ for(const z of [-3.5,-.7,2.1,4.9,7.7])box(p,4.8,.008,.025,seam,0,.044,z)
  box(p,13.4,.06,4.4,mStone,0,.03,-5.8)
  box(p,10.3,.05,2.8,mStone,0,.023,8.8)
  // The approach is deliberately symmetrical. Neither door is marked as correct.
@@ -88,7 +91,7 @@ function town(p:THREE.Group){
  const roof=new THREE.Group();p.add(roof);roof.position.set(0,3.65,-9.7)
  const a=box(roof,12.4,.18,2.25,mRoof,0,.29,-.86);a.rotation.x=-.25
  const b=box(roof,12.4,.18,2.25,mRoof,0,.29,.86);b.rotation.x=.25
- sign(p,'学校\nSCHOOL',2.5,.9,0,2.76,-8.08,'#fff6de','#31575a')
+ sign(p,'学校\nSCHOOL',2.5,.9,0,2.76,-8.08,'#f7faf9','#31575a')
  for(const x of [-2.8,2.8]){
   box(p,1.65,2.22,.15,mTrim,x,1.11,-8.06);box(p,1.36,1.96,.16,mDoor,x,.98,-7.97)
   box(p,.81,.62,.06,mWindow,x,1.48,-7.86);box(p,.055,.62,.07,mWhite,x,1.48,-7.82)
@@ -109,9 +112,9 @@ function town(p:THREE.Group){
  // Low garden boundaries; collision data matches visible beds.
  for(const area of [{x:-7.5,z:-1.6,w:3.1,d:4},{x:7.5,z:1.1,w:3.2,d:4.5}]){
   box(p,area.w,.20,area.d,mWood,area.x,.1,area.z)
-  box(p,area.w-.23,.07,area.d-.23,material(0x9fc48a),area.x,.22,area.z)
+  box(p,area.w-.23,.07,area.d-.23,material(0xa8cdb9),area.x,.22,area.z)
   tree(p,area.x,area.z+.63,.75);tree(p,area.x+.75,area.z-.82,.54)
-  for(let i=0;i<8;i++)flower(p,area.x+(i%4-1.5)*.52,area.z+(i<4?-1.5:1.37),i%2?0xf0a0a3:0xf4d47f)
+  for(let i=0;i<8;i++)flower(p,area.x+(i%4-1.5)*.52,area.z+(i<4?-1.5:1.37),i%2?0xe9a9bc:0xc2b7e6)
  }
  bench(p,-6.8,6);bench(p,7.4,-5.7)
  for(const [x,z] of [[-9.0,8.7],[9.0,8.8],[-9.2,-7.8],[9.2,-7.9]])tree(p,x,z,.82)
@@ -124,10 +127,11 @@ function town(p:THREE.Group){
  box(p,.24,.13,22.8,mTrim,-10.40,.065,1);box(p,.24,.13,22.8,mTrim,10.40,.065,1)
 }
 function classroom(p:THREE.Group){
- const floor=material(0xf5e3c7),wall=material(0xf8edda),wood=material(0xb9946c),dark=material(0x638d80),
-  cream=material(0xfff8e6),metal=material(0x80958c),green=material(0x456b59)
+ const floor=material(0xe8efed),wall=material(0xf5f8f7),wood=material(0xd4cfc6),dark=material(0x719e9a),
+  cream=material(0xf8faf9),seat=material(0xded9ef),metal=material(0x819b9f),green=material(0x436b69)
  box(p,12.1,.20,12.2,floor,0,-.10,0)
- for(let i=0;i<12;i++)box(p,.025,.025,12.1,wood,-5.5+i,.014,0)
+ const floorJoint=material(0xd3e0de)
+ for(let i=0;i<12;i++)box(p,.025,.025,12.1,floorJoint,-5.5+i,.014,0)
  // Diorama cutaway: leave front and sides open/low so the camera cannot hide the player.
  box(p,12.1,2.8,.20,wall,0,1.4,-5.97)
  for(const x of [-5.96,5.96]){
@@ -135,7 +139,7 @@ function classroom(p:THREE.Group){
   box(p,.20,.07,12,dark,x,.68,0)
  }
  box(p,5.6,1.5,.14,wood,0,1.86,-5.78);box(p,5.35,1.30,.17,green,0,1.86,-5.66)
- sign(p,'明日の予定',3.55,.82,0,1.9,-5.54,'#456b59','#fff7dd')
+ sign(p,'明日の予定',3.55,.82,0,1.9,-5.54,'#436b69','#f6faf9')
  box(p,3.8,.17,.82,wood,0,.86,-4.9);box(p,3.42,.66,.63,cream,0,.39,-4.9)
  for(const x of [-4.2,4.2]){
   box(p,1.8,1.65,.08,wood,x,1.68,-5.82);box(p,1.53,1.4,.09,material(0xabd3dd),x,1.68,-5.75)
@@ -144,12 +148,12 @@ function classroom(p:THREE.Group){
  for(const x of [-2.25,2.25])for(const z of [-1.2,1.6]){
   box(p,2.05,.13,.84,wood,x,.82,z-.28)
   for(const dx of [-.86,.86])for(const dz of [-.68,.08])box(p,.09,.75,.09,metal,x+dx,.38,z+dz)
-  box(p,.75,.12,.68,cream,x,.43,z+.54);box(p,.75,.61,.09,cream,x,.76,z+.85)
+  box(p,.75,.12,.68,seat,x,.43,z+.54);box(p,.75,.61,.09,seat,x,.76,z+.85)
   for(const dx of [-.3,.3])for(const dz of [.26,.79])box(p,.07,.40,.07,metal,x+dx,.21,z+dz)
   box(p,.43,.045,.53,dark,x-.27,.91,z-.28)
   box(p,.40,.018,.50,cream,x-.27,.94,z-.28)
  }
- box(p,2.0,.04,.84,material(0xa0bca2),0,.025,5.1)
+ box(p,2.0,.04,.84,material(0xb2d1c7),0,.025,5.1)
  sign(p,'出口',1.3,.49,0,1.2,5.62,'#e5f1e2','#305c53',Math.PI)
 }
 /** Merge static colored props by material; the animated mascots and text signs stay separate. */
@@ -208,7 +212,9 @@ function makeMascot(p:THREE.Group,kind:Rig['kind'],x:number,z:number,rotation:nu
  const smile=curve(body,[[-.092,.728,-.48],[0,.682,-.506],[.092,.728,-.48]],.018,ink)
  const frown=curve(body,[[-.084,.674,-.47],[0,.719,-.506],[.084,.674,-.47]],.018,ink)
  const mouth=orb(body,.042,ink,0,.70,-.49,.9,1.3,.48)
- frown.visible=false;mouth.visible=false
+ const pout=curve(body,[[-.10,.685,-.48],[0,.712,-.507],[.10,.685,-.48]],.018,ink)
+ const tears=[-.22,.22].map(x=>orb(body,.047,material(0x67afd9,.48),x,.77,-.53,.67,1.55,.49))
+ frown.visible=false;mouth.visible=false;pout.visible=false;tears.forEach(t=>t.visible=false)
  if(kind==='haru'){
   orb(body,.29,access,0,.72,.48,1,1.10,.72)
   orb(body,.14,access,0,.995,.48,.82,.42,.7)
@@ -229,28 +235,34 @@ function makeMascot(p:THREE.Group,kind:Rig['kind'],x:number,z:number,rotation:nu
   box(body,.28,.39,.08,access,-.48,.57,-.14).rotation.z=-.1
   box(body,.22,.32,.018,white,-.48,.57,-.191).rotation.z=-.1
  }
- const shadow=mesh(new THREE.CircleGeometry(.59,24),new THREE.MeshBasicMaterial({color:0x4c674d,transparent:true,opacity:.15,depthWrite:false}),root,0,.035,0)
+ const shadow=mesh(new THREE.CircleGeometry(.59,24),new THREE.MeshBasicMaterial({color:0x4c674d,transparent:true,opacity:.18,depthWrite:false}),root,0,.035,0)
  shadow.rotation.x=-Math.PI/2;shadow.scale.set(1,.8,1)
- return {root,body,eyes,glints,brows,smile,frown,mouth,feet,arms,kind,shadow}
+ return {root,body,eyes,glints,brows,smile,frown,mouth,pout,tears,feet,arms,kind,shadow}
 }
 function express(r:Rig,m:Mood,t:number,walking:boolean,reduced:boolean,celebrate:boolean){
  // Every authored mood changes the mascot silhouette/face; motion adds personality,
  // while static expressions preserve the difference in reduced-motion mode.
  const state=celebrate?'happy':m
- const worried=state==='worried',happy=state==='happy',relieved=state==='relieved',
+ const worried=state==='worried',sad=state==='sad',grumpy=state==='grumpy',happy=state==='happy',relieved=state==='relieved',
   pleased=state==='pleased',proud=state==='proud'
  const bob=reduced?0:walking?Math.abs(Math.sin(t*10))*.075:
   happy?Math.abs(Math.sin(t*5.1))*.19:pleased?Math.sin(t*3.2)*.027:
-  relieved?Math.sin(t*1.7)*.016:proud?Math.abs(Math.sin(t*2.9))*.06:Math.sin(t*1.7)*.018
- r.body.position.y=bob+(proud?.065:worried?-.035:0)
- r.body.rotation.z=worried?(reduced?.08:Math.sin(t*3.4)*.055):pleased?-.05:relieved?.055:happy&&!reduced?Math.sin(t*3.1)*.035:0
- r.body.scale.set((relieved?1.065:worried?1.035:proud?.97:1)+bob*.08,
-  (relieved?.94:worried?.96:proud?1.08:1)-bob*.10,1+bob*.06)
+  sad?Math.sin(t*1.7)*.009:grumpy?Math.abs(Math.sin(t*4))*.023:relieved?Math.sin(t*1.7)*.016:proud?Math.abs(Math.sin(t*2.9))*.06:Math.sin(t*1.7)*.018
+ r.body.position.y=bob+(proud?.065:sad?-.115:grumpy?-.022:worried?-.035:0)
+ r.body.rotation.x=sad?.12:grumpy?-.045:0
+ r.body.rotation.z=sad?-.085:grumpy?(reduced?-.045:Math.sin(t*3)*.035):worried?(reduced?.08:Math.sin(t*3.4)*.055):pleased?-.05:relieved?.055:happy&&!reduced?Math.sin(t*3.1)*.035:0
+ r.body.scale.set((sad?.965:grumpy?1.08:relieved?1.065:worried?1.035:proud?.97:1)+bob*.08,
+  (sad?.90:grumpy?.96:relieved?.94:worried?.96:proud?1.08:1)-bob*.10,1+bob*.06)
  const blink=!reduced&&Math.sin(t*1.15+2.0)>.989
- r.eyes.forEach(e=>e.scale.y=blink?.13:worried?1.23:happy?.75:relieved?.54:pleased?.88:proud?1.28:1.13)
- r.glints.forEach(g=>g.visible=!blink&&!relieved)
- r.brows.forEach((b,i)=>{b.visible=worried||proud;b.rotation.z=worried?(i===0?.33:-.33):0})
- r.smile.visible=!worried&&!relieved&&!happy;r.frown.visible=worried;r.mouth.visible=relieved||happy
+ r.eyes.forEach(e=>e.scale.y=blink?.13:sad?.87:grumpy?.48:worried?1.23:happy?.75:relieved?.54:pleased?.88:proud?1.28:1.13)
+ r.glints.forEach(g=>g.visible=!blink&&!relieved&&!grumpy)
+ r.brows.forEach((b,i)=>{
+  b.visible=worried||sad||grumpy||proud
+  b.position.y=grumpy?.99:sad?1.025:1.045
+  b.rotation.z=grumpy?(i===0?-.62:.62):sad?(i===0?.55:-.55):worried?(i===0?.33:-.33):0
+ })
+ r.smile.visible=!worried&&!sad&&!grumpy&&!relieved&&!happy;r.frown.visible=worried||sad;r.mouth.visible=relieved||happy;r.pout.visible=grumpy
+ r.tears.forEach(tear=>tear.visible=sad)
  // Open joyful smile versus little relieved exhale; the same eye structures stay recognizable.
  r.mouth.scale.set(happy?1.48:.76,happy?1.6:.87,.48)
  r.feet.forEach((f,i)=>{
@@ -263,6 +275,8 @@ function express(r:Rig,m:Mood,t:number,walking:boolean,reduced:boolean,celebrate
   else if(pleased)a.rotation.z=i===1?-.56+(reduced?0:Math.sin(t*4)*.16):.03
   else if(proud)a.rotation.z=(i===0?.32:-.32)+(reduced?0:Math.sin(t*3)*.08)
   else if(relieved)a.rotation.z=i===0?-.14:.14
+  else if(sad)a.rotation.z=i===0?.18:-.18
+  else if(grumpy)a.rotation.z=i===0?-.85:.85
   else if(worried)a.rotation.z=i===0?-.35:.35
   else a.rotation.z=0
  })
@@ -285,6 +299,7 @@ export class WorldScene {
  private player!:Rig
  private npcs:Rig[]=[]
  private save:WorldSave
+ private reaction?:StoryReaction
  private frameId=0
  private last=performance.now()
  private elapsed=0
@@ -308,7 +323,7 @@ export class WorldScene {
   this.renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'low-power',alpha:false})
   this.renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.25))
   this.renderer.outputColorSpace=THREE.SRGBColorSpace
-  this.renderer.setClearColor(0xe6f4ea)
+  this.renderer.setClearColor(0xeaf4f7)
   this.canvas=this.renderer.domElement
   this.canvas.className='world-canvas';this.canvas.tabIndex=0;this.canvas.setAttribute('aria-label','Hibiki World 3D view. Use WASD or arrow keys to walk. E to interact. Q and R to turn camera. Use the text mode if preferred.')
   this.canvas.addEventListener('webglcontextlost',this.contextLost)
@@ -318,10 +333,10 @@ export class WorldScene {
   this.canvas.addEventListener('pointercancel',this.pointerEnd)
   this.canvas.addEventListener('lostpointercapture',this.pointerEnd)
   container.replaceChildren(this.canvas)
-  this.scene.background=new THREE.Color(0xe0f0e6)
-  this.scene.fog=new THREE.Fog(0xe0f0e6,18,48)
-  this.scene.add(new THREE.HemisphereLight(0xfff5df,0x8ca99a,1.8))
-  const sun=new THREE.DirectionalLight(0xffe8ce,1.9);sun.position.set(-6,12,7);this.scene.add(sun)
+  this.scene.background=new THREE.Color(0xeaf4f7)
+  this.scene.fog=new THREE.Fog(0xeaf4f7,18,48)
+  this.scene.add(new THREE.HemisphereLight(0xffffff,0xd4e1e1,1.95))
+  const sun=new THREE.DirectionalLight(0xffffff,1.6);sun.position.set(-6,12,7);this.scene.add(sun)
   this.scene.add(this.group)
   this.buildZone(save.zone)
   this.resizeObserver=new ResizeObserver(this.resize);this.resizeObserver.observe(container);this.resize()
@@ -354,13 +369,15 @@ export class WorldScene {
   }
   this.player=makeMascot(this.group,'haru',this.save.position.x,this.save.position.z,this.save.position.yaw)
  }
- setSave(s:WorldSave){
+ setSave(s:WorldSave,resetView=false){
   const changed=s.zone!==this.save.zone
   this.save=s
-  if(changed){this.clearControls();this.buildZone(s.zone);this.cameraYaw=s.position.yaw;this.updateCamera(true)}
+  if(changed)this.buildZone(s.zone)
+  if(changed||resetView){this.clearControls();this.cameraYaw=s.position.yaw;this.updateCamera(true)}
   this.player.root.position.set(s.position.x,0,s.position.z);this.player.root.rotation.y=s.position.yaw
   this.notifyNearby(true)
  }
+ setReaction(reaction:StoryReaction|undefined){this.reaction=reaction}
  setPaused(p:boolean){this.paused=p;if(p)this.clearControls()}
  setReducedMotion(p:boolean){this.reduced=p}
  setControl(c:Control,on:boolean){if(on&&!this.paused)this.controls.add(c);else this.controls.delete(c)}
@@ -409,7 +426,7 @@ export class WorldScene {
    this.callbacks.position(next);this.notifyNearby()
   }
   express(this.player,'calm',this.elapsed,walking,this.reduced,this.elapsed<this.celebrateUntil)
-  this.npcs.forEach(n=>express(n,mood(this.save.phase,n.kind as 'tama'|'mame'|'sensei'),this.elapsed,false,this.reduced,false))
+  this.npcs.forEach(n=>express(n,mood(this.save.phase,n.kind as 'tama'|'mame'|'sensei',this.reaction),this.elapsed,false,this.reduced,false))
   this.updateCamera()
   try{this.renderer.render(this.scene,this.camera)}catch{this.callbacks.unavailable();return}
   this.frameId=requestAnimationFrame(this.frame)

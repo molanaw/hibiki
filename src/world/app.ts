@@ -1,5 +1,5 @@
 import './world.css'
-import {answer, CLUE, DIALOGUES, initialSave, interact, MAP, mission, mood, MOOD_TEXT, nearbyTarget, NOTES, parseSave, PHASES, STORAGE_KEY, walkToTarget, type Position, type Target, type TargetPoint, type WorldSave} from './quest'
+import {answer, CLUE, DIALOGUES, initialSave, interact, MAP, mission, mood, MOOD_TEXT, nearbyTarget, NOTES, parseSave, PHASES, prerequisite, reactionAfter, reactionNotice, STORAGE_KEY, walkToTarget, type Position, type Target, type TargetPoint, type StoryReaction, type WorldSave} from './quest'
 import type {WorldScene} from './scene'
 
 const MODE_KEY='hibiki-world:mode:v1'
@@ -23,8 +23,8 @@ root.innerHTML=`
     <div id="destinations"></div>
    </div>
    <div id="nearby-card" class="nearby-card">
-    <div><small id="nearby-label">Explore to find someone</small><strong id="nearby-name">Walk closer to interact</strong><span id="nearby-mood"></span></div>
-    <button id="interact" class="interact" type="button" aria-keyshortcuts="E" disabled>Talk / interact <kbd>E</kbd></button>
+    <div><small id="nearby-label">Explore to find someone</small><strong id="nearby-name">Walk closer to interact</strong><span id="nearby-mood"></span><span id="nearby-order" hidden></span></div>
+    <button id="interact" class="interact" type="button" aria-keyshortcuts="E" aria-describedby="nearby-name nearby-mood nearby-order" disabled>Talk / interact <kbd>E</kbd></button>
    </div>
    <p id="notice" class="notice" role="status" aria-live="polite"></p>
    <div id="controls" class="controls" aria-label="Movement and camera controls">
@@ -59,7 +59,7 @@ root.innerHTML=`
 </main>
 <dialog id="conversation" aria-labelledby="speaker-title">
  <div class="conversation-body">
-  <div class="conversation-top"><div><div id="dialogue-mood" class="eyebrow"></div><h2 id="speaker-title" tabindex="-1"></h2></div><button id="close-dialogue" aria-label="Close conversation" type="button">×</button></div>
+  <div class="conversation-top"><div class="speaker-group"><span id="dialogue-face" class="friend-blob" aria-hidden="true" hidden></span><div><div id="dialogue-mood" class="eyebrow"></div><h2 id="speaker-title" tabindex="-1"></h2></div></div><button id="close-dialogue" aria-label="Close conversation" type="button">×</button></div>
   <p id="dialogue-jp" lang="ja" class="spoken"></p>
   <details id="aid"><summary>Reading, hint &amp; meaning</summary><p id="dialogue-reading" lang="ja"></p><p id="dialogue-hint"></p><p id="dialogue-en"></p><p id="dialogue-idn"></p></details>
   <div id="dialogue-options" class="dialogue-options"></div>
@@ -78,6 +78,7 @@ function write(key:string,value:string){
  try{localStorage.setItem(key,value)}catch{storageAvailable=false}
 }
 let save=parseSave(read(STORAGE_KEY))
+let reaction:StoryReaction|undefined
 let preferredMode=read(MODE_KEY)==='text'?'text':'3d'
 let scene:WorldScene|undefined
 let generation=0
@@ -91,6 +92,8 @@ let lastSave=performance.now()
 let saveTimer:number|undefined
 let near:TargetPoint|undefined
 const routeNotice=(message:string)=>{$('notice').textContent=message}
+const FACE={sad:'╥ ╥',grumpy:'•̀ •́',worried:'◉ ◉',relieved:'⌣ ⌣',happy:'＾ ＾',pleased:'• ◡',proud:'• ◡',calm:'• •'}
+const NPC_COLOR={tama:'#9acfe7',mame:'#94d4b3',sensei:'#c0b2e0'}
 function persist(){
  if(saveTimer!==undefined){clearTimeout(saveTimer);saveTimer=undefined}
  write(STORAGE_KEY,JSON.stringify(save));lastSave=performance.now()
@@ -105,10 +108,12 @@ function move(p:Position){
 }
 function renderNearby(target=nearbyTarget(save.zone,save.position)){
  near=target
- const m=target?.id==='tama'||target?.id==='mame'||target?.id==='sensei'?MOOD_TEXT[mood(save.phase,target.id)]:undefined
+ const m=target?.id==='tama'||target?.id==='mame'||target?.id==='sensei'?MOOD_TEXT[mood(save.phase,target.id,reaction)]:undefined
  $('nearby-label').textContent=target?(m?'Conversation within reach':'Destination within reach'):'Explore to find someone'
  $('nearby-name').textContent=target?.label||'Walk closer to interact'
  $('nearby-mood').textContent=m?'Looks '+m:''
+ const order=target?(prerequisite(save,target.id)??(reaction&&target.id===reaction.npc?reactionNotice(reaction):undefined)):undefined
+ $('nearby-order').hidden=!order;$('nearby-order').textContent=order||''
  const btn=$<HTMLButtonElement>('interact');btn.disabled=!target;btn.innerHTML=target?(m?'Talk':'Interact')+' <kbd>E</kbd>':'Talk / interact <kbd>E</kbd>'
 }
 const steps=['Meet Tama','Help Mame','Find the right classroom','Attend the lesson','First day complete']
@@ -132,11 +137,12 @@ function updateHud(){
   ['mame','Mame','Curious, easily surprised','#94d4b3'],
   ['sensei','Mochi-sensei','Patient, organized teacher','#c0b2e0'],
  ] as const).map(([id,name,trait,c])=>{
-  const wrapper=document.createElement('div');wrapper.className='friend'
-  const blob=document.createElement('span');blob.className='friend-blob';blob.style.background=c;blob.textContent='• •';blob.setAttribute('aria-hidden','true')
+  const wrapper=document.createElement('div');wrapper.className='friend';wrapper.dataset.npc=id
+  const currentMood=mood(save.phase,id,reaction)
+  const blob=document.createElement('span');blob.className='friend-blob';blob.style.background=c;blob.textContent=FACE[currentMood];blob.setAttribute('aria-hidden','true')
   const info=document.createElement('div');const b=document.createElement('strong');b.textContent=name
   const detail=document.createElement('small');detail.textContent=trait
-  const emotion=document.createElement('span');emotion.className='mood-tag';emotion.textContent=MOOD_TEXT[mood(save.phase,id)]
+  const emotion=document.createElement('span');emotion.className='mood-tag';emotion.textContent=MOOD_TEXT[currentMood];emotion.dataset.mood=currentMood
   info.append(b,detail,emotion);wrapper.append(blob,info);return wrapper
  }))
  const unlocked = current>=5?NOTES:NOTES.slice(0,current===4?4:current>=3?3:current)
@@ -183,7 +189,7 @@ function textMode(explicit=false,message=''){
  scene?.dispose();scene=undefined
  if(explicit){preferredMode='text';write(MODE_KEY,preferredMode)}
  applyMode('text');renderTextMap();renderNearby()
- if(message)routeNotice(message)
+ if(message)routeNotice(message+(reaction?' '+reactionNotice(reaction):''))
 }
 async function enter3d(explicit=false){
  if(scene||mode==='3d')return
@@ -201,23 +207,24 @@ async function enter3d(explicit=false){
   },reduce.checked)
   if(mine!==generation){candidate.dispose();return}
   scene=candidate
+  scene.setReaction(reaction)
   if(dialog.open)scene.setPaused(true)
-  applyMode('3d');renderNearby();routeNotice('You are ready to explore. Use movement controls, or switch to text view at any time.')
+  applyMode('3d');renderNearby();routeNotice(reaction?reactionNotice(reaction):'You are ready to explore. Use movement controls, or switch to text view at any time.')
   if(explicit)scene.focus()
  }catch{
   if(mine===generation)textMode(false,'3D could not start. You can complete the same adventure in text view.')
  }
 }
 function applyOutcome(result:ReturnType<typeof interact>){
- const previousPhase=save.phase
+ reaction=reactionAfter(reaction,result)
  save=result.save
  persist()
- scene?.setSave(save)
+ scene?.setSave(save);scene?.setReaction(reaction)
  updateHud()
  if(result.feedback)routeNotice(result.feedback)
- else if(save.phase!==previousPhase)routeNotice(mission[save.phase])
+ else if(result.dialogue)routeNotice(mission[save.phase])
  if(result.dialogue)showDialogue(result.dialogue,result.feedback||'')
- else if(dialog.open)dialog.close()
+ else if(dialog.open)closeConversation()
 }
 function runInteraction(){
  if(dialog.open)return
@@ -226,14 +233,21 @@ function runInteraction(){
  applyOutcome(interact(save,target.id))
 }
 function showDialogue(id:keyof typeof DIALOGUES,message:string){
+ const isRetry=dialog.open&&activeDialogue===id&&!!message
  const d=DIALOGUES[id];activeDialogue=id
  $('speaker-title').textContent=d.speaker
- $('dialogue-mood').textContent=d.npc?'Looks '+MOOD_TEXT[mood(save.phase,d.npc)]:'Story clue'
+ // A wrong-door environmental clue can show Mame's contextual reaction
+ // without pretending Mame is the speaker at the door itself.
+ const faceNpc=d.npc??(id==='door-a'&&reaction?.mood==='grumpy'?reaction.npc:undefined)
+ const currentMood=faceNpc?mood(save.phase,faceNpc,reaction):undefined
+ $('dialogue-mood').textContent=currentMood?(d.npc?'Looks ':'Mame looks ')+MOOD_TEXT[currentMood]:'Story clue'
+ const face=$('dialogue-face');face.hidden=!faceNpc;face.textContent=currentMood?FACE[currentMood]:''
+ if(faceNpc)face.style.background=NPC_COLOR[faceNpc]
  $('dialogue-jp').textContent=d.jp;$('dialogue-reading').textContent=d.reading
  $('dialogue-hint').textContent=d.hint;$('dialogue-en').textContent='EN · '+d.en;$('dialogue-idn').textContent='ID · '+d.idn
  $('dialogue-feedback').textContent=message
  // Preserve expanded aids on a retry; close them on a genuinely new dialogue.
- if(!message)$<HTMLDetailsElement>('aid').open=false
+ if(!isRetry)$<HTMLDetailsElement>('aid').open=false
  $('dialogue-options').replaceChildren(...(d.choices||[]).map(c=>{
   const b=document.createElement('button');b.type='button';b.lang='ja';b.textContent=c.jp
   b.dataset.choice=c.id
@@ -241,7 +255,7 @@ function showDialogue(id:keyof typeof DIALOGUES,message:string){
   return b
  }))
  $('typed-form').hidden=!d.typed
- if(!message)$<HTMLInputElement>('typed-answer').value=''
+ if(!isRetry)$<HTMLInputElement>('typed-answer').value=''
  $('continue-dialogue').textContent=d.choices?'Pause conversation':'Continue exploring'
  if(!dialog.open){
   lastFocused=document.activeElement instanceof HTMLElement?document.activeElement:null
@@ -263,15 +277,29 @@ $('typed-form').addEventListener('submit',event=>{
  }
  applyOutcome(answer(save,activeDialogue,input.value,true))
 })
-function closeConversation(){dialog.close();scene?.setPaused(false)}
+function finishConversation(restoreFocus:boolean){
+ const previous=lastFocused
+ lastFocused=null;activeDialogue=undefined;scene?.setPaused(false);renderNearby()
+ if(!restoreFocus)return
+ if(previous?.isConnected&&!(previous instanceof HTMLButtonElement&&previous.disabled))previous.focus({preventScroll:true})
+ else if(mode==='3d')scene?.focus()
+ else if(!$<HTMLButtonElement>('interact').disabled)$('interact').focus({preventScroll:true})
+ else $('mode-text').focus({preventScroll:true})
+}
+function closeConversation(){
+ if(!dialog.open)return
+ // Native close events are queued. Finish and restore focus synchronously so
+ // a stale close cannot steal focus from a new editor or unpause a reopened modal.
+ dialog.close();finishConversation(true)
+}
 $('continue-dialogue').onclick=closeConversation
 $('close-dialogue').onclick=closeConversation
-dialog.addEventListener('cancel',()=>scene?.setPaused(false))
+dialog.addEventListener('cancel',event=>{event.preventDefault();closeConversation()})
 dialog.addEventListener('close',()=>{
- activeDialogue=undefined;scene?.setPaused(false)
- if(lastFocused?.isConnected&&!(lastFocused instanceof HTMLButtonElement&&lastFocused.disabled))lastFocused.focus({preventScroll:true})
- else if(mode==='3d')scene?.focus()
- renderNearby()
+ if(dialog.open||activeDialogue===undefined)return
+ // Backstop for external/native closure, without stealing any newer focus.
+ const focused=document.activeElement
+ finishConversation(!focused||focused===document.body||dialog.contains(focused))
 })
 $('interact').onclick=runInteraction
 $('mode-3d').onclick=()=>enter3d(true)
@@ -282,7 +310,7 @@ $('turn-right').onclick=()=>scene?.rotate(-Math.PI/6)
 $('celebrate').onclick=()=>scene?.celebrate()
 $('restart').onclick=()=>{
  if(!confirm('Restart only this Hibiki World mission? Your regular Hibiki progress is not affected.'))return
- save=initialSave();persist();scene?.setSave(save);updateHud();routeNotice('A fresh first day begins at the station.')
+ reaction=undefined;stopMovement();save=initialSave();persist();scene?.setSave(save,true);scene?.setReaction(reaction);updateHud();routeNotice('A fresh first day begins at the station.')
 }
 type Control='forward'|'backward'|'left'|'right'|'run'
 for(const button of document.querySelectorAll<HTMLButtonElement>('[data-control]')){
@@ -328,6 +356,14 @@ window.addEventListener('blur',stopMovement)
 document.addEventListener('visibilitychange',()=>{if(document.hidden){stopMovement();persist()}})
 window.addEventListener('pagehide',()=>{persist();generation++;scene?.dispose(false);scene=undefined})
 // A page retained in the back-forward cache must restart its renderer on restoration.
-window.addEventListener('pageshow',event=>{if(event.persisted){if(preferredMode==='text')textMode();else{applyMode('loading');enter3d()}}})
+window.addEventListener('pageshow',event=>{
+ if(!event.persisted)return
+ // A cached page can retain an open modal as well as the DOM. Discard its
+ // transient portrait and dialogue before resetting the session reaction.
+ if(dialog.open)closeConversation()
+ else if(activeDialogue!==undefined)finishConversation(false)
+ reaction=undefined;updateHud();routeNotice(mission[save.phase])
+ if(preferredMode==='text')textMode();else{applyMode('loading');enter3d()}
+})
 persist();updateHud()
 if(preferredMode==='text')textMode();else enter3d()
