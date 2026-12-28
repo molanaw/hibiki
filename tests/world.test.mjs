@@ -37,7 +37,13 @@ test('first-day exploration, emotional progression, retry and one completion',()
  assert.equal(q.mood(s.phase,'mame'),'worried')
  assert.equal(q.interact(s,'door-b').dialogue,undefined)
  assert.equal(meet(s,'door-b').dialogue,'door-locked')
- assert.equal(meet(s,'mame').dialogue,undefined)
+ const earlyMame=walk(s,'mame')
+ const gated=q.interact(earlyMame,'mame')
+ assert.equal(gated.dialogue,'mame-orientation')
+ assert.match(gated.feedback,/Meet Tama/)
+ assert.deepEqual(gated.save,earlyMame)
+ assert.equal(q.DIALOGUES[gated.dialogue].choices,undefined)
+ assert.equal(q.interact(s,'mame').dialogue,undefined)
  s=meet(s,'tama').save
  let o=q.answer(s,'tama-intro','other')
  assert.equal(o.save.phase,'orientation');assert.match(o.feedback,/valid/);assert.deepEqual(o.save.review,['orientation'])
@@ -95,4 +101,17 @@ test('follow camera clears the station canopy and other tall structures',()=>{
  const opening=q.cameraFor('town',initial,0)
  assert.ok(q.cameraPlayerClear('town',initial,opening))
  assert.ok(q.cameraOpenSide('town',opening),'initial camera must stay in front of the station canopy')
+})
+
+test('every in-range NPC or door gives a dialogue or visible transition without skipping prerequisites',()=>{
+ for(const phase of q.PHASES){
+  for(const zone of ['town',...(q.PHASES.indexOf(phase)>=3?['classroom']:[])]){
+   for(const target of q.MAP[zone].targets){
+    const s=walk({...q.initialSave(),phase,zone},target.id)
+    const o=q.interact(s,target.id)
+    assert.ok(o.dialogue||o.feedback,`${phase} ${zone} ${target.id} silently ignored`)
+    if(q.PHASES.indexOf(phase)<2){assert.equal(o.save.phase,phase);assert.equal(o.save.zone,'town')}
+   }
+  }
+ }
 })

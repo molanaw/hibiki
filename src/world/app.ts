@@ -24,8 +24,9 @@ root.innerHTML=`
    </div>
    <div id="nearby-card" class="nearby-card">
     <div><small id="nearby-label">Explore to find someone</small><strong id="nearby-name">Walk closer to interact</strong><span id="nearby-mood"></span></div>
-    <button id="interact" class="interact" type="button" disabled>Talk / interact <kbd>E</kbd></button>
+    <button id="interact" class="interact" type="button" aria-keyshortcuts="E" disabled>Talk / interact <kbd>E</kbd></button>
    </div>
+   <p id="notice" class="notice" role="status" aria-live="polite"></p>
    <div id="controls" class="controls" aria-label="Movement and camera controls">
     <div class="dpad">
      <button type="button" class="up" data-control="forward" aria-label="Walk forward">▲</button>
@@ -40,7 +41,6 @@ root.innerHTML=`
     <div class="keyboard-help"><b>WASD / ↑↓←→</b> Walk<br><b>Shift</b> Run · <b>Q/R</b> Camera<br>Drag the scene to orbit</div>
    </div>
    <div class="play-bottom"><label><input id="reduce-motion" type="checkbox"> Reduce motion</label><span id="metrics" title="Local browser frame intervals; not a device benchmark"></span></div>
-   <p id="notice" class="notice" role="status" aria-live="polite"></p>
   </section>
   <aside class="sidebar">
    <section class="mission card" aria-labelledby="mission-title">
@@ -209,11 +209,13 @@ async function enter3d(explicit=false){
  }
 }
 function applyOutcome(result:ReturnType<typeof interact>){
+ const previousPhase=save.phase
  save=result.save
  persist()
  scene?.setSave(save)
  updateHud()
  if(result.feedback)routeNotice(result.feedback)
+ else if(save.phase!==previousPhase)routeNotice(mission[save.phase])
  if(result.dialogue)showDialogue(result.dialogue,result.feedback||'')
  else if(dialog.open)dialog.close()
 }
@@ -243,7 +245,7 @@ function showDialogue(id:keyof typeof DIALOGUES,message:string){
  $('continue-dialogue').textContent=d.choices?'Pause conversation':'Continue exploring'
  if(!dialog.open){
   lastFocused=document.activeElement instanceof HTMLElement?document.activeElement:null
-  scene?.setPaused(true);dialog.showModal()
+  stopMovement();scene?.setPaused(true);dialog.showModal()
   $('speaker-title').focus({preventScroll:true})
  }else if(message){
   // Feedback is live; focus the first answer so keyboard users can retry.
@@ -298,12 +300,23 @@ for(const button of document.querySelectorAll<HTMLButtonElement>('[data-control]
  })
 }
 const keys:Record<string,Control>={w:'forward',arrowup:'forward',s:'backward',arrowdown:'backward',a:'left',arrowleft:'left',d:'right',arrowright:'right',shift:'run'}
-const allowMovement=(e:KeyboardEvent)=>!dialog.open&&mode==='3d'&&(!(e.target instanceof HTMLElement)||(!e.target.closest('input,select,textarea,button,a,summary,[contenteditable]')||!!e.target.closest('#interact,#controls')))
+// E is a world action, not a movement key. Native focus on a journal summary,
+// link, checkbox or button must not silently disable it. Preserve text editing,
+// IME composition and OS/browser shortcuts (including macOS Command+E).
+const editing=(target:EventTarget|null)=>target instanceof HTMLElement&&(
+ target.isContentEditable||!!target.closest('textarea,select,input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=reset]):not([type=range])'))
 window.addEventListener('keydown',e=>{
- if(!allowMovement(e))return
- const key=e.key.toLowerCase(),control=keys[key]
- if(control){e.preventDefault();scene?.setControl(control,true)}
- else if(key==='e'){e.preventDefault();if(!e.repeat)runInteraction()}
+ if(dialog.open||e.defaultPrevented||e.isComposing||e.keyCode===229||e.metaKey||e.ctrlKey||e.altKey||editing(e.target))return
+ const key=e.key.toLowerCase()
+ if(key==='e'&&(mode==='3d'||mode==='text')){
+  e.preventDefault();if(!e.repeat)runInteraction();return
+ }
+ if(mode!=='3d')return
+ // Letter controls remain usable after clicking a HUD control or opening a
+ // note. Leave native arrow-key navigation on interactive elements intact.
+ if(key.startsWith('arrow')&&e.target instanceof HTMLElement&&e.target.closest('input,select,textarea,button,a,summary,[contenteditable]')&&!e.target.closest('#interact,#controls'))return
+ const control=keys[key]
+ if(control){if(key!=='shift')e.preventDefault();if(!e.repeat)scene?.setControl(control,true)}
  else if(key==='q'||key==='r'){e.preventDefault();if(!e.repeat)scene?.rotate(key==='q'?Math.PI/6:-Math.PI/6)}
 })
 window.addEventListener('keyup',e=>{const control=keys[e.key.toLowerCase()];if(control)scene?.setControl(control,false)})

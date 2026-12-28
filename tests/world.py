@@ -50,6 +50,65 @@ with sync_playwright() as p:
  chromium=p.chromium.launch(executable_path=os.getenv('CHROMIUM'),args=['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader'])
  try:
   section=os.getenv('HIBIKI_WORLD_TEST_SECTION','all')
+  if section in ('all','interaction'):
+   # Regression: both before and after Tama, reach Mame through genuine 3D movement.
+   ctx=chromium.new_context(viewport={'width':1120,'height':760},reduced_motion='reduce')
+   page=ctx.new_page();page.set_default_timeout(12000);issues=[];optional_errors(page,issues)
+   page.goto(url+'/world.html');page.locator('canvas').wait_for(timeout=24000)
+   page.locator('canvas').focus();position_key(page,'w','z<=',1.6);near_keys(page,['d'],'Mame')
+   page.keyboard.press('e');gate_open=page.locator('#conversation[open]').count()==1
+   print('Mame before Tama: dialog opened =',gate_open, 'notice =',page.locator('#notice').inner_text(),flush=True)
+   if gate_open:
+    assert 'Tama' in page.locator('#dialogue-feedback').inner_text()
+    assert 'タマさん' in page.locator('#dialogue-jp').inner_text()
+    assert 'Tama' in page.locator('#dialogue-en').text_content()
+    close(page)
+   phase(page,'orientation')
+   page.on('dialog',lambda d:d.accept());page.locator('#restart').click()
+   page.locator('canvas').focus();near_keys(page,['w','a'],'Tama')
+   page.keyboard.press('E');page.locator('#conversation[open]').wait_for();click_choice(page,'yes-school');close(page)
+   phase(page,'help-mame');page.locator('canvas').focus();position_key(page,'w','z<=',1.6);near_keys(page,['d'],'Mame')
+   # A journal summary retains focus when a user opens the clue/reading note.
+   page.locator('#notes summary').first.click();assert page.evaluate('document.activeElement.tagName')=='SUMMARY'
+   page.keyboard.press('e');focus_open=page.locator('#conversation[open]').count()==1
+   print('Mame after Tama, focused summary: dialog opened =',focus_open,flush=True)
+   if focus_open:
+    assert page.locator('#speaker-title').inner_text()=='Mame';close(page)
+   assert gate_open and focus_open, f'Mame gate={gate_open}; journal focus={focus_open}'
+   # Focused native controls and Mac-style modifier chords cannot cause dead interactions.
+   for selector in ['#mode-3d','#reduce-motion','.study-link','#interact']:
+    page.locator(selector).focus();page.keyboard.press('E');page.locator('#conversation[open]').wait_for()
+    assert page.locator('#speaker-title').inner_text()=='Mame';close(page)
+   page.locator('#notes summary').first.focus()
+   for chord in ['Meta+e','Control+e','Alt+e']:
+    page.keyboard.press(chord);assert not page.locator('#conversation[open]').count(),chord
+   page.locator('#notes summary').first.dispatch_event('keydown',{'key':'e','isComposing':True,'bubbles':True})
+   assert not page.locator('#conversation[open]').count(),'IME started unexpected dialogue'
+   page.keyboard.down('e');page.locator('#conversation[open]').wait_for();close(page)
+   page.keyboard.down('e');assert not page.locator('#conversation[open]').count(),'held E reopened the modal'
+   page.keyboard.up('e');page.keyboard.press('e');page.locator('#conversation[open]').wait_for();close(page)
+   for native_key in ['Enter','Space']:
+    page.locator('#interact').focus();page.keyboard.press(native_key);page.locator('#conversation[open]').wait_for()
+    assert page.locator('#speaker-title').inner_text()=='Mame';close(page)
+   # Probe the global listener outside a modal with disposable editable DOM.
+   # There is currently no nonmodal text field in World; this protects future HUD inputs.
+   page.evaluate("""()=>{const el=document.createElement('div');el.id='editing-probe';el.innerHTML='<input id="probe-input" type="text"><div id="probe-content" contenteditable="true"></div>';document.body.append(el)}""")
+   for selector in ['#probe-input','#probe-content']:
+    page.locator(selector).focus();page.keyboard.press('e');assert not page.locator('#conversation[open]').count()
+    assert page.locator(selector).evaluate("el=>el.value??el.textContent")=='e'
+   page.locator('#editing-probe').evaluate('el=>el.remove()')
+   page.locator('canvas').focus();page.keyboard.down('d');page.keyboard.press('e');page.locator('#conversation[open]').wait_for();close(page)
+   page.wait_for_timeout(1100);stopped=world_state(page)['position']
+   page.keyboard.down('d');page.wait_for_timeout(1100)
+   assert world_state(page)['position']==stopped,'held movement resumed after dialogue pause'
+   page.keyboard.up('d')
+   # The text fallback advertises the same shortcut and preserves the quest gate.
+   page.locator('#mode-text').click();page.locator('[data-target="mame"]').click()
+   page.keyboard.press('e');page.locator('#conversation[open]').wait_for()
+   assert page.locator('#speaker-title').inner_text()=='Mame';close(page)
+   phase(page,'help-mame');assert not issues,issues;ctx.close()
+   print('Interaction: prerequisite dialogue, focused HUD/journal, uppercase E, modifiers/IME, held E/movement, native activation, editable input and text shortcut OK',flush=True)
+
   if section in ('all','desktop'):
    ctx=chromium.new_context(viewport={'width':1040,'height':720},reduced_motion='reduce')
    page=ctx.new_page();page.set_default_timeout(12000);errors=[];optional_errors(page,errors);requests=[]
@@ -126,6 +185,7 @@ with sync_playwright() as p:
    page.keyboard.press('e');page.locator('#conversation[open]').wait_for()
    click_choice(page,'library-ten');phase(page,'class-comprehension')
    click_choice(page,'library-nine');phase(page,'class-response')
+   page.locator('#typed-answer').focus();page.keyboard.press('e');assert page.locator('#typed-answer').input_value()=='e'
    page.locator('#typed-answer').fill('別の答えです。');page.locator('#typed-form button').click()
    assert 'cannot be evaluated' in page.locator('#dialogue-feedback').inner_text();phase(page,'class-response')
    page.locator('#typed-answer').fill('明日は９時に図書室に集まることになっています。')

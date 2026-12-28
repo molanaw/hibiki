@@ -178,7 +178,7 @@ export function parseSave(raw: string | null): WorldSave {
 function withReview(s:WorldSave,key:ReviewKey):WorldSave {
  return s.review.includes(key)?s:{...s,review:[...s.review,key]}
 }
-type DialogueId = 'tama-intro'|'tama-after'|'mame-help'|'mame-clue'|'mame-after'|'door-a'|'door-locked'|'sensei-first'|'sensei-response'|'sensei-done'
+type DialogueId = 'tama-intro'|'tama-after'|'mame-orientation'|'mame-help'|'mame-clue'|'mame-after'|'door-a'|'door-locked'|'sensei-first'|'sensei-response'|'sensei-done'
 export type Choice = {id:string;jp:string}
 type Dialogue = {
  id:DialogueId; speaker:string; npc?:'tama'|'mame'|'sensei'; jp:string; reading:string; en:string; idn:string; hint:string; choices?:Choice[]; typed?:boolean
@@ -193,6 +193,10 @@ export const DIALOGUES: Record<DialogueId,Dialogue> = {
  'tama-after':{
   id:'tama-after',speaker:'Tama',npc:'tama',jp:'よかった！学校はこの道の向こうですよ。気をつけて。',reading:'よかった！がっこうは このみちの むこうですよ。きをつけて。',
   en:'Great! The school is further down this road. Take care.',idn:'Bagus! Sekolah ada di ujung jalan ini. Hati-hati.',hint:'Follow the paved road toward the school. Mame is in the schoolyard.',
+ },
+ 'mame-orientation':{
+  id:'mame-orientation',speaker:'Mame',npc:'mame',jp:'あれ、初めて来たの？ まず駅のタマさんに話しかけてみて。ここで待ってるね。',reading:'あれ、はじめて きたの？ まず えきの タマさんに はなしかけてみて。ここで まってるね。',
+  en:'Oh, is this your first time here? Try talking to Tama at the station first. I’ll wait here.',idn:'Oh, ini pertama kalinya kamu di sini? Coba bicara dengan Tama di stasiun dulu. Aku akan menunggu di sini.',hint:'Meet Tama at the station first; Mame will be here.',
  },
  'mame-help':{
   id:'mame-help',speaker:'Mame',npc:'mame',jp:'うーん、どっちの教室かな……。先生からメモをもらったんだけど、いっしょに見てくれる？',reading:'うーん、どっちの きょうしつかな……。せんせいから メモを もらったんだけど、いっしょに みてくれる？',
@@ -237,7 +241,7 @@ export function interact(s:WorldSave,target:Target):Outcome {
  if (nearbyTarget(s.zone,s.position)?.id!==target) return {save:s,feedback:'Walk closer to interact.'}
  switch(target){
   case 'tama': return {save:s,dialogue:s.phase==='orientation'?'tama-intro':'tama-after'}
-  case 'mame': return s.phase==='orientation'?{save:s,feedback:'Meet Tama at the station first; Mame will be here.'}:
+  case 'mame': return s.phase==='orientation'?{save:s,dialogue:'mame-orientation',feedback:'Meet Tama at the station first; Mame will be here.'}:
    {save:s,dialogue:s.phase==='help-mame'?'mame-help':s.phase==='find-door'?'mame-clue':'mame-after'}
   case 'door-a': return PHASES.indexOf(s.phase)<2?{save:s,dialogue:'door-locked'}:
    {save:s.phase==='find-door'?withReview(s,'directions'):s,dialogue:'door-a'}
