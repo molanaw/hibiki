@@ -30,9 +30,29 @@ def press_until(page,keys,condition,arg=None):
  page.wait_for_timeout(100)
 def near_keys(page,keys,label):
  press_until(page,keys,"label=>document.querySelector('#nearby-name').textContent.includes(label)&&!document.querySelector('#interact').disabled",label)
-def position_key(page,keyname,condition,num):
- # Progress is saved at a bounded cadence; poll it rather than assuming a frame rate.
- press_until(page,['Shift',keyname],f"([k,n])=>{{const p=JSON.parse(localStorage.getItem(k)).position;return p.{condition}n}}",[key,num])
+ # The current HUD (not a saved coordinate) is the interaction authority.
+ # Check again after releasing the walk keys, before invoking the dialogue.
+ assert label in page.locator('#nearby-name').inner_text() and page.locator('#interact').is_enabled(), (label,world_state(page))
+def align_z(page,target,tolerance=.35):
+ # Do not hold sprint until a debounced storage value crosses a threshold.
+ # At 4.5 units/s, 850–900ms of save lag can miss Mame's entire reach band.
+ # Release each bounded, ordinary-walk pulse, then let the pending 900ms save
+ # settle. Correct in either direction using actual persisted movement only.
+ # No app hooks, teleportation, storage writes, or simulated engine movement.
+ deadline=time.monotonic()+45
+ page.wait_for_timeout(1100)
+ while time.monotonic()<deadline:
+  before=world_state(page)['position']
+  delta=target-before['z']
+  if abs(delta)<=tolerance:
+   print(f'3D waypoint z={before["z"]:.3f} (target {target:.2f} ± {tolerance:.2f})',flush=True)
+   return
+  # Ordinary walk speed is 2.65/s; short near-target pulses plus a fresh
+  # observation tolerate slow frames or overshoot without assuming a FPS.
+  duration=max(90,min(650,int((abs(delta)-.1)*1000/2.65)))
+  page.keyboard.press('w' if delta<0 else 's',delay=duration)
+  page.wait_for_timeout(1100)
+ raise AssertionError(f'Could not align to z={target} with real keyboard: {world_state(page)}; {page.locator("#nearby-name").inner_text()}')
 def click_choice(page,choice):
  page.locator(f'[data-choice="{choice}"]').click()
 def close(page):
@@ -55,7 +75,13 @@ with sync_playwright() as p:
    ctx=chromium.new_context(viewport={'width':1120,'height':760},reduced_motion='reduce')
    page=ctx.new_page();page.set_default_timeout(12000);issues=[];optional_errors(page,issues)
    page.goto(url+'/world.html');page.locator('canvas').wait_for(timeout=24000)
-   page.locator('canvas').focus();position_key(page,'w','z<=',1.6);near_keys(page,['d'],'Mame')
+   page.locator('canvas').focus()
+   # Deliberately walk past the Mame row, like the failed CI run (z=-1.609).
+   # A horizontal-only route cannot reach Mame from here; the controller
+   # must recover southward through real key movement before approaching.
+   align_z(page,-2.1)
+   assert abs(world_state(page)['position']['z']-.4)>1.95
+   align_z(page,1.1);near_keys(page,['d'],'Mame')
    page.keyboard.press('e');gate_open=page.locator('#conversation[open]').count()==1
    print('Mame before Tama: dialog opened =',gate_open, 'notice =',page.locator('#notice').inner_text(),flush=True)
    if gate_open:
@@ -67,7 +93,7 @@ with sync_playwright() as p:
    page.on('dialog',lambda d:d.accept());page.locator('#restart').click()
    page.locator('canvas').focus();near_keys(page,['w','a'],'Tama')
    page.keyboard.press('E');page.locator('#conversation[open]').wait_for();click_choice(page,'yes-school');close(page)
-   phase(page,'help-mame');page.locator('canvas').focus();position_key(page,'w','z<=',1.6);near_keys(page,['d'],'Mame')
+   phase(page,'help-mame');page.locator('canvas').focus();align_z(page,1.1);near_keys(page,['d'],'Mame')
    # A journal summary retains focus when a user opens the clue/reading note.
    page.locator('#notes summary').first.click();assert page.evaluate('document.activeElement.tagName')=='SUMMARY'
    page.keyboard.press('e');focus_open=page.locator('#conversation[open]').count()==1
@@ -150,7 +176,7 @@ with sync_playwright() as p:
    print('Tama real 3D orientation passed',flush=True)
    # Go down the street, then across to Mame. Actual keys alter saved position.
    page.locator('canvas').focus()
-   position_key(page,'w','z<=',1.6)
+   align_z(page,1.1)
    near_keys(page,['d'],'Mame')
    page.keyboard.press('e');page.locator('#conversation[open]').wait_for()
    assert page.locator('#dialogue-mood').inner_text().lower()=='looks worried'
@@ -162,7 +188,7 @@ with sync_playwright() as p:
    print('Mame real 3D help and clue passed',flush=True)
    # Navigate to both actual 3D classroom doors. A wrong spatial choice is recoverable.
    page.locator('canvas').focus()
-   position_key(page,'w','z<=',-5.45)
+   align_z(page,-5.45)
    near_keys(page,['a'],'Classroom A')
    page.keyboard.press('e');page.locator('#conversation[open]').wait_for()
    assert '左の教室' in page.locator('#dialogue-jp').inner_text();phase(page,'find-door')

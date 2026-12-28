@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Hibiki World — Interaction fixes
+- Stabilize the real-keyboard browser acceptance route with bounded, bidirectional walking and settled save-coordinate checks after a deployment verification failure from overshooting Mame’s row. No gameplay or persistence changes.
 - Fix E shortcuts when HUD buttons, journal notes, or reduced-motion controls retain focus; preserve text entry, IME, browser shortcuts and held-key safety. E also works in text view.
 - Mame now opens a friendly conversation explaining the Tama prerequisite instead of silently ignoring early interactions. Status feedback appears beside the interaction prompt; the quest order and proximity rules are unchanged.
 
