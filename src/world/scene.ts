@@ -155,7 +155,9 @@ function classroom(p:THREE.Group){
   box(p,.20,.07,12,dark,x,.68,0)
  }
  box(p,5.6,1.5,.14,wood,0,1.86,-5.78);box(p,5.35,1.30,.17,green,0,1.86,-5.66)
- sign(p,'明日の予定',3.55,.82,0,1.9,-5.54,'#436b69','#f6faf9')
+ const schedule=sign(p,'明日の予定',3.55,.82,0,1.9,-5.54,'#436b69','#f6faf9')
+ const weather=sign(p,'遠足の準備',3.55,.82,0,1.9,-5.54,'#315954','#fff5ca')
+ weather.visible=false
  // Chalk tray and little colored chalk sticks rest on the existing board footprint.
  box(p,3.0,.08,.18,wood,0,1.08,-5.5)
  for(const [x,c] of [[-.30,0xf7faf8],[.02,0xc2b7e6],[.32,0xa9d5c2]])box(p,.18,.035,.04,material(c),x,1.135,-5.47)
@@ -174,6 +176,7 @@ function classroom(p:THREE.Group){
  }
  box(p,2.0,.04,.84,material(0xb2d1c7),0,.025,5.1)
  sign(p,'出口',1.3,.49,0,1.2,5.62,'#e5f1e2','#305c53',Math.PI)
+ return {schedule,weather}
 }
 /** Merge static colored props by material; the animated mascots and text signs stay separate. */
 function batchLandscape(group:THREE.Group){
@@ -423,12 +426,18 @@ export class WorldScene {
   const w=parent.clientWidth,h=parent.clientHeight;if(!w||!h)return
   this.renderer.setSize(w,h,false);this.camera.aspect=w/h;this.camera.updateProjectionMatrix()
  }
+ private board?:ReturnType<typeof classroom>
+ setLessonBoard(active:boolean){
+  if(!this.board)return
+  this.board.schedule.visible=!active
+  this.board.weather.visible=active
+ }
  private buildZone(zone:Zone){
-  disposeGroup(this.group);this.group.clear();this.npcs=[]
+  disposeGroup(this.group);this.group.clear();this.npcs=[];this.board=undefined
   if(zone==='town'){
    town(this.group);batchLandscape(this.group);this.npcs.push(makeMascot(this.group,'tama',-2.3,5.8,Math.PI),makeMascot(this.group,'mame',2.8,.4,Math.PI))
   }else{
-   classroom(this.group);batchLandscape(this.group);this.npcs.push(makeMascot(this.group,'sensei',0,-3.2,Math.PI),makeMascot(this.group,'mame',4.25,3.8,Math.PI))
+   this.board=classroom(this.group);batchLandscape(this.group);this.npcs.push(makeMascot(this.group,'sensei',0,-3.2,Math.PI),makeMascot(this.group,'mame',4.25,3.8,Math.PI))
   }
   this.player=makeMascot(this.group,'haru',this.save.position.x,this.save.position.z,this.save.position.yaw)
   this.marker=mesh(new THREE.RingGeometry(.61,.73,32),new THREE.MeshBasicMaterial({color:0x4a9e91,transparent:true,opacity:.85,depthWrite:false,side:THREE.DoubleSide}),this.group) as THREE.Mesh<THREE.RingGeometry,THREE.MeshBasicMaterial>

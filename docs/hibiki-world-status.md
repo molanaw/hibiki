@@ -1,8 +1,8 @@
 # Hibiki World — Project status and decisions
 
-**Released baseline:** movement/camera feel foundation (PR #6, main `f815e2a57075cc2e635e23c566a4873be1a1dae0`), verified deployed on both public hosts. Regular Hibiki study remains independent; latest core `practice.js` SHA-256 `07c610733c0397c1c19017e5f8140f93d96162b54f2456aeacb8342313361abd` at this baseline.
+**Released baseline** — [Conversation & Listening, PR #7](https://github.com/molanaw/hibiki/pull/7) on main `ee2792269a56290a8802248dc79d146c7588f43a`. [Run 52268636105](https://github.com/molanaw/hibiki/actions/runs/52268636105) deployed and verified with exact artifact parity on both hosts. Core practice.js SHA-256 `07c610733c0397c1c19017e5f8140f93d96162b54f2456aeacb8342313361abd`.
 
-**Current candidate (unreleased until gates pass):** Chapter 01 Conversation & Listening, branch `budi/world-conversation-listening`. Optional authored Tama, Mame and teacher conversations; device Japanese Listen/Replay/Stop/slower pace; listening-first transcript reveal. This file records intent, not deployment confirmation.
+**Unreleased candidate** — Rainy day in Class B, branch `world/rainy-day`. Implementation commit `eba74d95422ef2f391a79d25ae1fed9500105934`. [Find this branch’s PR](https://github.com/molanaw/hibiki/pulls?q=is%3Apr+head%3Aworld%2Frainy-day) for the review head and tree including documentation. Decision H-17 reuses the existing teacher interaction, turn lifecycle and authored speech for one optional lesson after Chapter 01. Three choices connect a forecast to a packing decision and a personal habit. No new save fields, services or course credit.
 
 ## Durable decisions
 - Hibiki remains an N3/N4 study system first. World is an opt-in original cute, chubby, emotionally expressive 3D life-sim with clean ivory/mint/sky/lavender art, reliable movement/camera, and keyboard/touch/text accessibility. Add, never remove core flashcards, practice, mocks/timers, progress, reading or sync.

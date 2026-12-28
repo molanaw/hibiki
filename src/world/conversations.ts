@@ -2,8 +2,9 @@
 import {nearbyTarget, normalizeResponse, PHASES, type DialogueContent, type DialogueId, type Mood, type NPC, type WorldSave} from './quest'
 export type ChatId = 'tama-topic'|'tama-time'|'tama-time-done'|'tama-direction'|'tama-direction-done'|
  'mame-topic'|'mame-vocab'|'mame-vocab-done'|'mame-habit'|'mame-habit-done'|
+ 'rain-seat'|'rain-check'|'rain-pack'|'rain-habit'|'rain-recap'|
  'sensei-listen'|'sensei-plan'|'sensei-chat-done'
-type ChatNode = DialogueContent & {id:ChatId;npc:NPC;mood:Mood;branches?:Partial<Record<string,ChatId>>;retry?:string;accepted?:readonly string[];typedNext?:ChatId}
+type ChatNode = DialogueContent & {id:ChatId;npc:NPC;mood:Mood;board?:string;branches?:Partial<Record<string,ChatId>>;retry?:string;accepted?:readonly string[];typedNext?:ChatId}
 const habits=[
  '毎晩、文法を復習することにしています','毎晩、文法を復習することにしている',
  'まいばん、ぶんぽうをふくしゅうすることにしています','まいばん、ぶんぽうをふくしゅうすることにしている',
@@ -14,6 +15,36 @@ const plans=[...['明後日','あさって'].flatMap(day=>['午後二時','午�
  'ごごにじにたいいくかんにあつまることになっています','ごごにじにたいいくかんであつまることになっています',
 ].map(normalizeResponse)
 export const CHATS:Record<ChatId,ChatNode>={
+ 'rain-seat':{
+  id:'rain-seat',speaker:'Mochi-sensei',npc:'sensei',mood:'happy',board:'Class B · 放課後　After school',
+  jp:'席に着いてください。明日は遠足です。マメさんは、傘を持っていくかどうか迷っています。',reading:'せきに ついてください。あしたは えんそくです。まめさんは、かさを もっていくか どうか まよっています。',
+  en:'Please take your seat. Tomorrow is our school trip. Mame is wondering whether to bring an umbrella.',idn:'Silakan duduk. Besok kita akan berdarmawisata. Mame masih ragu apakah perlu membawa payung.',hint:'遠足（えんそく） means a school outing. Help Mame pack, then share a habit.',
+  choices:[{id:'seat',jp:'はい、お願いします！'}],branches:{seat:'rain-check'},
+ },
+ 'rain-check':{
+  id:'rain-check',speaker:'Mochi-sensei',npc:'sensei',mood:'calm',board:'01 / 03 · N4　明日の天気',
+  jp:'明日、雨が降るかどうか知りたいですね。何を調べますか。',reading:'あした、あめが ふるか どうか しりたいですね。なにを しらべますか。',
+  en:'We want to know whether it will rain tomorrow. What should we check?',idn:'Kita ingin tahu apakah besok akan turun hujan. Apa yang perlu kita cek?',hint:'調べる（しらべる） means to look something up. 天気（てんき） means weather.',
+  choices:[{id:'schedule',jp:'時間割を調べます。'},{id:'forecast',jp:'天気予報を調べます。'}],branches:{forecast:'rain-pack'},retry:'時間割 is the class timetable. Good for finding your next class! Look for the word for a weather forecast.',
+ },
+ 'rain-pack':{
+  id:'rain-pack',speaker:'Mochi-sensei',npc:'sensei',mood:'pleased',board:'02 / 03 · N4　午前 晴れ → 午後 雨',
+  jp:'そう、天気予報ですね。明日は午前中は晴れですが、午後は雨です。マメさんに何と言いますか。',reading:'そう、てんきよほうですね。あしたは ごぜんちゅうは はれですが、ごごは あめです。まめさんに なんと いいますか。',
+  en:'Yes, the weather forecast! Tomorrow morning will be sunny, but it will rain in the afternoon. What will you tell Mame?',idn:'Betul, prakiraan cuaca! Besok pagi cerah, tetapi siangnya akan turun hujan. Apa yang akan kamu katakan kepada Mame?',hint:'午前中 means in the morning. 午後 means after noon. Check both before packing.',
+  choices:[{id:'umbrella',jp:'午後は雨だから、傘を持っていこう。'},{id:'sun',jp:'一日中晴れだから、傘はいらないよ。'}],branches:{umbrella:'rain-habit'},retry:'You spotted the sunshine. 一日中 means all day. Check what changes after lunch.',
+ },
+ 'rain-habit':{
+  id:'rain-habit',speaker:'Mochi-sensei',npc:'sensei',mood:'happy',board:'03 / 03 · N3　自分で決めた習慣',
+  jp:'マメさんも傘をかばんに入れましたよ。では、毎朝、天気予報を見るのが自分で決めた習慣なら、どう言いますか。',reading:'まめさんも かさを かばんに いれましたよ。では、まいあさ、てんきよほうを みるのが じぶんで きめた しゅうかんなら、どう いいますか。',
+  en:'Mame packed an umbrella too! How would you say you make a habit of checking the forecast each morning?',idn:'Mame juga sudah memasukkan payung ke tas! Bagaimana kamu mengatakan bahwa kamu membiasakan diri melihat prakiraan cuaca setiap pagi?',hint:'Use the dictionary form 見る + ことにしています for a routine you chose.',
+  choices:[{id:'wish',jp:'毎朝、天気予報を見たいです。'},{id:'rule',jp:'毎朝、天気予報を見ることになっています。'},{id:'habit',jp:'毎朝、天気予報を見ることにしています。'}],
+  branches:{habit:'rain-recap'},retry:'見たい expresses a wish. ことになっています suggests an established arrangement. Try the ending for a routine you chose yourself.',
+ },
+ 'rain-recap':{
+  id:'rain-recap',speaker:'Mochi-sensei',npc:'sensei',mood:'proud',board:'おさらい · ～ことにしています',
+  jp:'よくできました！「毎朝、天気予報を見ることにしています」。自分で決めた習慣を伝えられましたね。今日はここまでです。',reading:'よく できました！「まいあさ、てんきよほうを みることに しています」。じぶんで きめた しゅうかんを つたえられましたね。きょうは ここまでです。',
+  en:'Well done! “I make a habit of checking the forecast every morning.” You explained your own routine. That’s all for today.',idn:'Bagus! “Saya membiasakan diri melihat prakiraan cuaca setiap pagi.” Kamu berhasil menjelaskan kebiasaan pilihanmu sendiri. Sekian untuk hari ini.',hint:'N4 天気予報（てんきよほう） weather forecast → N3 verb + ことにしています personal routine. Try replacing the verb phrase with 本を読む, to read a book.',
+ },
  'tama-topic':{
   id:'tama-topic',speaker:'Tama',npc:'tama',mood:'pleased',
   jp:'学校のことで、何か聞きたいことはありますか。授業の時間でも、道順でも、何でも聞いてくださいね。',reading:'がっこうの ことで、なにか ききたい ことは ありますか。じゅぎょうの じかんでも、みちじゅんでも、なんでも きいてくださいね。',
@@ -100,6 +131,9 @@ export function chatStart(s:WorldSave,core:DialogueId):ChatId|undefined {
  if(core==='tama-after'&&atChatNpc(s,'tama'))return 'tama-topic'
  if((core==='mame-clue'||core==='mame-after')&&atChatNpc(s,'mame'))return 'mame-topic'
  if(core==='sensei-done'&&atChatNpc(s,'sensei'))return 'sensei-listen'
+}
+export function lessonAvailable(s:WorldSave,id:DialogueId|ChatId):boolean {
+ return (id==='sensei-done'||id==='rain-recap')&&atChatNpc(s,'sensei')
 }
 export type ChatResult={dialogue:ChatId;feedback?:string}
 /** Returns only a next scripted node/message; never a WorldSave or review/score. */
