@@ -55,6 +55,20 @@ def align_z(page,target,tolerance=.35):
  raise AssertionError(f'Could not align to z={target} with real keyboard: {world_state(page)}; {page.locator("#nearby-name").inner_text()}')
 def click_choice(page,choice):
  page.locator(f'[data-choice="{choice}"]').click()
+def assert_dialogue_top(page):
+ # Opening a different turn must expose its heading, close and opening line,
+ # even when the previous long panel was scrolled to an answer at the bottom.
+ state=page.locator('#conversation').evaluate("""d=>{
+  const panel=d.getBoundingClientRect(),title=d.querySelector('#speaker-title').getBoundingClientRect(),close=d.querySelector('#close-dialogue').getBoundingClientRect(),jp=d.querySelector('#dialogue-jp').getBoundingClientRect();
+  return {scroll:d.scrollTop,active:document.activeElement.id,visible:title.top>=panel.top&&title.bottom<=panel.bottom&&close.top>=panel.top&&close.bottom<=panel.bottom&&jp.top>=panel.top&&jp.top<panel.bottom}
+ }""")
+ assert state['scroll']<=1 and state['visible'] and state['active']=='speaker-title',state
+def assert_retry_visible(page):
+ state=page.locator('#conversation').evaluate("""d=>{
+  const r=d.getBoundingClientRect(),active=document.activeElement,focus=active.getBoundingClientRect();
+  return {choice:active.dataset.choice,visible:focus.top>=r.top&&focus.bottom<=r.bottom}
+ }""")
+ assert state.get('choice') and state['visible'],state
 def close(page):
  page.locator('#continue-dialogue').click()
 def click_interact(page):
@@ -147,8 +161,10 @@ with sync_playwright() as p:
    page.evaluate('__speechProbe.setVoices([])');page.locator('#listen-jp').click()
    assert 'No Japanese voice' in page.locator('#speech-status').inner_text() and not page.locator('#dialogue-options').is_visible()
    page.locator('#reveal-transcript').click();assert page.locator('#dialogue-jp').is_visible() and page.locator('#aid').is_visible() and page.locator('#dialogue-options').is_visible()
+   page.locator('#aid summary').click()
    click_choice(page,'gym-three');assert 'Try listening again' in page.locator('#dialogue-feedback').inner_text() and page.locator('#dialogue-jp').is_visible()
-   click_choice(page,'gym-two');assert page.locator('#typed-answer').is_visible()
+   assert_retry_visible(page)
+   click_choice(page,'gym-two');assert page.locator('#typed-answer').is_visible();assert_dialogue_top(page)
    page.locator('#typed-answer').fill('明後日は午後三時に体育館に集まることになっています。');page.locator('#typed-form button').click();assert 'cannot be evaluated' in page.locator('#dialogue-feedback').inner_text()
    page.locator('#typed-answer').fill('明後日は午後２時に体育館で集まることになっています。');page.locator('#typed-form button').click();assert 'すばらしい' in page.locator('#dialogue-jp').inner_text();page.evaluate('v=>__speechProbe.setVoices(v)',voices);page.locator('#listen-jp').click();cancel=page.evaluate('__speechProbe.cancels');close(page)
    assert page.evaluate('__speechProbe.cancels')==cancel+1
@@ -485,7 +501,11 @@ with sync_playwright() as p:
    assert page.locator('#listen-jp').is_disabled() and 'unavailable' in page.locator('#speech-status').inner_text()
    assert not page.locator('#dialogue-jp').is_visible() and not page.locator('#dialogue-options').is_visible()
    page.locator('#reveal-transcript').click();assert page.locator('#dialogue-jp').is_visible()
-   click_choice(page,'gym-two');click_choice(page,'plan');close(page)
+   page.locator('#aid summary').click();click_choice(page,'gym-three');assert_retry_visible(page)
+   click_choice(page,'gym-two');assert_dialogue_top(page)
+   page.locator('#typed-answer').fill('別の答えです。');page.locator('#typed-form button').click();assert_retry_visible(page)
+   assert page.locator('#typed-answer').input_value()=='別の答えです。'
+   click_choice(page,'plan');assert_dialogue_top(page);close(page)
    assert world_state(page)==saved and page.evaluate('document.documentElement.scrollWidth <= window.innerWidth+2');assert not issues,issues;ctx.close()
    print('WebGL/speech API-unavailable mobile: complete accessible text mission and optional reveal/listening fallback OK',flush=True)
 

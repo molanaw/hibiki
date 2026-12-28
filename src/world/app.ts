@@ -340,14 +340,20 @@ function showDialogue(id:ScriptId,message:string){
  $('continue-dialogue').textContent=isChatId(id)?(d.choices?'End optional chat':'Back to exploring'):(d.choices?'Pause conversation':'Continue exploring')
  if(!dialog.open){
   lastFocused=document.activeElement instanceof HTMLElement?document.activeElement:null
-  stopMovement();scene?.setPaused(true);dialog.showModal();frameConversation()
-  $('speaker-title').focus({preventScroll:true})
- }else if(message){
-  frameConversation()
-  // Feedback is live; focus the first answer so keyboard users can retry.
+  stopMovement();scene?.setPaused(true);dialog.showModal()
+ }
+ frameConversation()
+ if(isRetry){
+  // Preserve aids and draft; keep the replacement answer in view after layout.
   const first=$('dialogue-options').querySelector<HTMLButtonElement>('button')
   first?.focus({preventScroll:true})
- }else{frameConversation();$('speaker-title').focus({preventScroll:true})}
+  first?.scrollIntoView({block:'nearest',inline:'nearest'})
+ }else{
+  // A different turn may be shorter than the last scrolled panel. Reset
+  // the native dialog itself, rather than moving the underlying world page.
+  dialog.scrollTop=0
+  $('speaker-title').focus({preventScroll:true})
+ }
 }
 $('typed-form').addEventListener('submit',event=>{
  event.preventDefault()
