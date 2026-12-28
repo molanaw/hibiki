@@ -64,5 +64,53 @@ jobs:
         with:
           workload_identity_provider: ${{ vars.HIBIKI_WIF }}
           service_account: hibiki-deploy@hibiki-six-spark-7k2.iam.gserviceaccount.com
+      - name: Resolve Hibiki Hosting sites and set cache policy
+        run: |
+          node <<'JS'
+          const fs = require('node:fs')
+          const {GoogleAuth} = require('google-auth-library')
+          const project = 'hibiki-six-spark-7k2'
+          const domain = 'hibiki.molana.cloud'
+          const auth = new GoogleAuth({scopes:['https://www.googleapis.com/auth/cloud-platform']})
+          async function main(){
+            const client = await auth.getClient()
+            const base = 'https://firebasehosting.googleapis.com/v1beta1/'
+            const sites = new Set([project])
+            let token
+            do {
+              const {data} = await client.request({url:base+'projects/'+project+'/sites',params:token?{pageToken:token}:{}})
+              for (const site of data.sites || []) {
+                const path = site.name+'/customDomains/'+domain
+                let binding
+                try { binding = (await client.request({url:base+path})).data }
+                catch(e){ if(e.response?.status===404)continue; throw e }
+                if(binding.deleteTime || binding.disabled)continue
+                const id = site.name.split('/').pop()
+                console.log(domain,'maps to',id,binding.hostState)
+                if(binding.redirectTarget)throw Error('Domain uses a redirect. Check Hosting settings.')
+                sites.add(id)
+              }
+              token=data.nextPageToken
+            }while(token)
+            const cfg=JSON.parse(fs.readFileSync('firebase.json','utf8'))
+            cfg.hosting=Array.from(sites,site=>({...cfg.hosting,site,headers:[
+              {source:'**',headers:[{key:'Cache-Control',value:'no-cache, must-revalidate'}]}
+            ]}))
+            fs.writeFileSync('firebase.json',JSON.stringify(cfg))
+          }
+          main().catch(e=>{console.error(e.response?.status,e.message);process.exitCode=1})
+          JS
       - run: ./node_modules/.bin/firebase deploy --project hibiki-six-spark-7k2 --only firestore:rules --non-interactive
       - run: ./node_modules/.bin/firebase deploy --project hibiki-six-spark-7k2 --only hosting --non-interactive
+      - name: Verify the published build on both domains
+        run: |
+          for host in hibiki-six-spark-7k2.web.app hibiki.molana.cloud; do
+            for file in index.html practice.js; do
+              path=${file#index.html}
+              for attempt in {1..8}; do
+                if curl --compressed -fsS --max-time 12 "https://$host/$path" -o "$RUNNER_TEMP/live" && cmp -s "dist/$file" "$RUNNER_TEMP/live"; then break; fi
+                if [ "$attempt" = 8 ]; then echo "::error::$host still differs for $file"; exit 1; fi
+                sleep 8
+              done
+            done
+          done
