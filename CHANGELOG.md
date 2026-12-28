@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Hibiki World — Rainy day in Class B
+- After Chapter 01, talk to Mochi-sensei to take a seat. Read a forecast, help Mame pack and explain a personal habit in Japanese. The classroom board and teacher change with the lesson.
+- Use the reading and English/Indonesian aids, retry, replay or leave at any time. The lesson is optional in 3D and text view and leaves study and mission records unchanged.
+
+## Released · PR #7
+
 ### Hibiki World — Conversation & Listening
 - Add thirteen original, optional authored dialogue nodes: Tama's time/direction topics, Mame's vocabulary and personal-habit topics, and Mochi-sensei's separate listening-first school announcement plus arranged-plan production. Milestone and physical-proximity gates, contextual transient NPC emotions, EN/ID/reading support, finite reviewed typed replies, and supportive retry; no mission shortcut, duplicate credit or saved progress mutation from optional practice.
 - Add explicit device-native Japanese Listen/Replay, normal/slower pace, and Stop for authored lines. Prefer listed local Japanese voices; disclose browser/OS network-based voices, no recording, microphone, typed text or paid API. Listening choices unlock only after current device start/completion events or freely revealing the transcript; no API/voice/error can block the lesson.
