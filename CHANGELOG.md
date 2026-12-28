@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Hibiki World — Interaction fixes
+- Fix E shortcuts when HUD buttons, journal notes, or reduced-motion controls retain focus; preserve text entry, IME, browser shortcuts and held-key safety. E also works in text view.
+- Mame now opens a friendly conversation explaining the Tama prerequisite instead of silently ignoring early interactions. Status feedback appears beside the interaction prompt; the quest order and proximity rules are unchanged.
+
 ### Hibiki World — First day at school
 - Add an opt-in, separate `/world.html` adventure reached from the existing dashboard; regular study remains unchanged.
 - Original 3D procedural mascots Haru, Tama, Mame and Mochi-sensei, a station/schoolyard/classroom, third-person keyboard and touch movement, solid scenery collision and obstruction-aware follow camera, and a text-view alternative.
