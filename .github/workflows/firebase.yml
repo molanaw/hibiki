@@ -1,0 +1,68 @@
+name: Hibiki CI and Firebase
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: npm ci
+      - run: npm run build
+      - run: python3 -m pip install playwright==1.55.0
+      - run: python3 -m playwright install --with-deps chromium
+      - run: npm run test:ci
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hosted
+          path: dist/
+          retention-days: 3
+          if-no-files-found: error
+  deploy:
+    needs: verify
+    if: github.repository == 'molanaw/hibiki' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.HIBIKI_WIF != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    concurrency:
+      group: hibiki-live
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: hosted
+          path: dist
+      - name: Check latest main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api repos/molanaw/hibiki/commits/main --jq .sha)" = "$GITHUB_SHA"
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.HIBIKI_WIF }}
+          service_account: hibiki-deploy@hibiki-six-spark-7k2.iam.gserviceaccount.com
+      - run: ./node_modules/.bin/firebase deploy --project hibiki-six-spark-7k2 --only firestore:rules --non-interactive
+      - run: ./node_modules/.bin/firebase deploy --project hibiki-six-spark-7k2 --only hosting --non-interactive
