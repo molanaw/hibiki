@@ -8,6 +8,8 @@ export type Phase = typeof PHASES[number]
 export type Zone = 'town' | 'classroom'
 export type Mood = 'calm' | 'pleased' | 'worried' | 'sad' | 'grumpy' | 'relieved' | 'happy' | 'proud'
 // A flavor reaction is deliberately session-local, never part of WorldSave.
+export type NPC = 'tama'|'mame'|'sensei'
+export type MoodOverride = {npc:NPC; mood:Mood; phase:Phase}
 export type StoryReaction = {npc:'mame'; mood:'sad'|'grumpy'; phase:Phase}
 export type Target = 'tama' | 'mame' | 'door-a' | 'door-b' | 'sensei' | 'exit'
 export type Position = { x: number; z: number; yaw: number }
@@ -29,7 +31,8 @@ export const mission: Record<Phase, string> = {
  'class-response': 'Tell Mochi-sensei tomorrow’s arrangement.',
  complete: 'First day complete! Explore, revisit your notes or replay.',
 }
-export function mood(phase: Phase, npc: 'tama'|'mame'|'sensei', reaction?:StoryReaction): Mood {
+export function mood(phase: Phase, npc:NPC, reaction?:MoodOverride, optional?:MoodOverride): Mood {
+ if(optional?.phase===phase&&optional.npc===npc)return optional.mood
  if(reaction?.phase===phase&&reaction.npc===npc)return reaction.mood
  const i = PHASES.indexOf(phase)
  return npc === 'tama' ? (i > 0 ? 'pleased' : 'calm')
@@ -193,11 +196,10 @@ export function parseSave(raw: string | null): WorldSave {
 function withReview(s:WorldSave,key:ReviewKey):WorldSave {
  return s.review.includes(key)?s:{...s,review:[...s.review,key]}
 }
-type DialogueId = 'tama-intro'|'tama-after'|'mame-orientation'|'mame-help'|'mame-clue'|'mame-after'|'door-a'|'door-orientation'|'door-locked'|'sensei-first'|'sensei-response'|'sensei-done'
+export type DialogueId = 'tama-intro'|'tama-after'|'mame-orientation'|'mame-help'|'mame-clue'|'mame-after'|'door-a'|'door-orientation'|'door-locked'|'sensei-first'|'sensei-response'|'sensei-done'
 export type Choice = {id:string;jp:string}
-type Dialogue = {
- id:DialogueId; speaker:string; npc?:'tama'|'mame'|'sensei'; jp:string; reading:string; en:string; idn:string; hint:string; choices?:Choice[]; typed?:boolean
-}
+export type DialogueContent = {speaker:string; npc?:NPC; jp:string; reading:string; en:string; idn:string; hint:string; choices?:Choice[]; typed?:boolean;listening?:boolean}
+type Dialogue = DialogueContent & {id:DialogueId}
 export const CLUE = '今日は、入口から見て右の教室で授業を受けることになっているんだって。'
 export const DIALOGUES: Record<DialogueId,Dialogue> = {
  'tama-intro':{

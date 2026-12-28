@@ -209,3 +209,105 @@ test('fresh steering tracks the rendered camera; held steering ignores automatic
  heading=m.steerHeading(heading,Math.PI,Math.PI/4,false);assert.equal(heading,undefined)
  heading=m.steerHeading(heading,Math.PI,Math.PI/4,true);assert.ok(Math.abs(Math.abs(heading.yaw)-Math.PI)<1e-8)
 })
+
+const chatsBundle=await build({entryPoints:[fileURLToPath(new URL('../src/world/conversations.ts',import.meta.url))],bundle:true,format:'esm',platform:'node',write:false})
+const chats=await import('data:text/javascript;base64,'+Buffer.from(chatsBundle.outputFiles[0].text).toString('base64'))
+const speechBundle=await build({entryPoints:[fileURLToPath(new URL('../src/world/speech.ts',import.meta.url))],bundle:true,format:'esm',platform:'node',write:false})
+const audio=await import('data:text/javascript;base64,'+Buffer.from(speechBundle.outputFiles[0].text).toString('base64'))
+test('optional chat entry follows exact mission milestones and same physical proximity',()=>{
+ for(const phase of q.PHASES){
+  for(const npc of ['tama','mame','sensei']){
+   const zone=npc==='sensei'?'classroom':'town',s=walk({...q.initialSave(),phase,zone},npc)
+   const core=npc==='tama'?'tama-after':npc==='mame'?'mame-clue':'sensei-done'
+   const allowed=npc==='tama'?phase!=='orientation':npc==='mame'?q.PHASES.indexOf(phase)>=2:phase==='complete'
+   assert.equal(chats.chatUnlocked(s,npc),allowed)
+   assert.equal(!!chats.chatStart(s,core),allowed)
+   const far={...s,position:{...q.SPAWN[zone]}};assert.equal(chats.chatStart(far,core),undefined)
+   assert.equal(chats.chatStart(s,'mame-orientation'),undefined)
+  }
+ }
+ const early=walk(q.initialSave(),'mame');assert.equal(chats.chatAnswer(early,'mame-topic','habit'),undefined)
+})
+test('every authored chat has reviewed local content and a reachable ending without changing saves',()=>{
+ const entries=[['tama','help-mame','town','tama-after'],['mame','find-door','town','mame-clue'],['sensei','complete','classroom','sensei-done']]
+ const reached=new Set()
+ for(const [npc,phase,zone,core] of entries){
+  const s=walk({...q.initialSave(),phase,zone},npc),before=JSON.stringify(s)
+  Object.freeze(s.position);Object.freeze(s.review);Object.freeze(s)
+  const start=chats.chatStart(s,core)
+  const visit=id=>{
+   if(reached.has(id))return
+   reached.add(id);const d=chats.CHATS[id]
+   assert.equal(d.npc,npc);assert.ok(d.jp&&d.reading&&d.en&&d.idn&&d.hint&&d.mood)
+   assert.ok(chats.speechText(d)&&!(/\s/.test(chats.speechText(d))))
+   if(!d.choices){assert.equal(chats.chatAnswer(s,id,'anything'),undefined);return}
+   const choices=new Set(d.choices.map(c=>c.id));assert.equal(choices.size,d.choices.length)
+   let advancing=0
+   for(const c of d.choices){
+    const o=chats.chatAnswer(s,id,c.id,false,true);assert.ok(o);assert.equal('save' in o,false)
+    if(o.dialogue!==id){advancing++;visit(o.dialogue)}else assert.ok(o.feedback)
+   }
+   assert.ok(advancing>0,'no path out of '+id)
+   if(d.typed){for(const value of d.accepted){const o=chats.chatAnswer(s,id,value,true,true);assert.equal(o.dialogue,d.typedNext)}
+    const unknown=chats.chatAnswer(s,id,'これは別の答えです。',true,true);assert.equal(unknown.dialogue,id);assert.match(unknown.feedback,/cannot be evaluated/)}
+  }
+  visit(start);assert.equal(JSON.stringify(s),before)
+ }
+ assert.deepEqual([...reached].sort(),Object.keys(chats.CHATS).sort())
+ const mame=walk({...q.initialSave(),phase:'find-door'},'mame')
+ for(const v of ['毎晩、文法を復習したいです','毎晩、文法を復習することになっています'])assert.equal(chats.chatAnswer(mame,'mame-habit',v,true).dialogue,'mame-habit')
+ const teacher=walk({...q.initialSave(),phase:'complete',zone:'classroom'},'sensei')
+ assert.equal(chats.chatAnswer(teacher,'sensei-listen','gym-two'),undefined,'listening answer before listen/reveal must not advance')
+ assert.equal(chats.chatAnswer(teacher,'sensei-listen','gym-two',false,true).dialogue,'sensei-plan')
+ assert.equal(chats.chatAnswer(teacher,'sensei-plan','明後日は午後３時に体育館に集まることになっています',true).dialogue,'sensei-plan')
+ assert.match(chats.speechText(chats.CHATS['sensei-listen']),/あさってはごごにじにたいいくかんに/)
+})
+function fakeSpeech(voices=[]){
+ const observed=[],utterances=[],listeners=new Set(),pending=new Map();let cancels=0,nextTimer=0,throwSpeak=false,throwCancel=false
+ const engine={getVoices:()=>voices,speak:u=>{if(throwSpeak)throw Error('device blocked');utterances.push({u,start:u.onstart,end:u.onend,error:u.onerror})},cancel:()=>{cancels++;if(throwCancel)throw Error('device cancel failed')},addEventListener:(_,f)=>listeners.add(f),removeEventListener:(_,f)=>listeners.delete(f)}
+ const clock={set:(f,ms)=>{const id=++nextTimer;pending.set(id,{f,ms});return id},clear:id=>pending.delete(id)}
+ const controller=new audio.WorldSpeech(engine,text=>({text}),s=>observed.push(s),clock)
+ return {controller,engine,utterances,observed,pending,listeners,changeVoices:list=>{voices=list;listeners.forEach(f=>f())},get cancels(){return cancels},fail:()=>{throwSpeak=true},failCancel:value=>{throwCancel=value}}
+}
+const EN={lang:'en-US',name:'English',localService:true,default:true},REMOTE={lang:'ja-JP',name:'Remote Japanese',localService:false,default:true},LOCAL={lang:'ja-JP',name:'Local Japanese',localService:true,default:false}
+test('speech explicitly requests only Japanese device voice, prioritizes local, safely replays and cancels',()=>{
+ const f=fakeSpeech([EN]),c=f.controller
+ assert.equal(c.state.kind,'no-voice');assert.equal(c.play('こんにちは','normal'),false);assert.equal(f.utterances.length,0)
+ f.changeVoices([EN,REMOTE,LOCAL]);assert.equal(c.state.kind,'ready');assert.equal(f.utterances.length,0,'voiceschanged cannot autoplay')
+ assert.equal(c.play('こんにちは','slow'),true);const old=f.utterances[0]
+ assert.equal(old.u.voice,LOCAL);assert.equal(old.u.rate,.76);assert.equal(old.u.lang,'ja-JP');assert.equal(old.u.text,'こんにちは');assert.equal(c.state.kind,'requested')
+ old.start();assert.equal(c.state.kind,'speaking')
+ assert.equal(c.play('ありがとう','normal'),true);const fresh=f.utterances[1];assert.equal(f.cancels,1);assert.equal(fresh.u.rate,1)
+ old.end();old.error();assert.equal(c.state.kind,'requested','old callback changed replacement playback')
+ fresh.start();assert.equal(c.state.kind,'speaking');c.stop();assert.equal(f.cancels,2);assert.equal(c.state.kind,'stopped')
+ fresh.end();assert.equal(c.state.kind,'stopped');assert.equal(f.pending.size,0)
+ c.reset();assert.equal(c.state.kind,'ready');c.play('こんにちは','normal');f.utterances[2].start();f.utterances[2].end();assert.equal(c.state.kind,'finished');assert.equal(f.cancels,2,'normal completion canceled an unrelated queue')
+ c.dispose();assert.equal(f.listeners.size,0);assert.equal(c.play('こんにちは','normal'),false)
+})
+test('speech no-API, delayed voices, error, timeout, stop/reset and late callbacks stay fail-safe',()=>{
+ const states=[],absent=new audio.WorldSpeech(undefined,undefined,s=>states.push(s));assert.equal(absent.state.kind,'unsupported');assert.equal(absent.play('あ','normal'),false)
+ const f=fakeSpeech([]),c=f.controller;assert.equal(c.state.kind,'no-voice');f.changeVoices([REMOTE]);assert.equal(c.state.kind,'ready');assert.equal(f.utterances.length,0)
+ c.play('あさってはごごにじ','normal');const first=f.utterances[0];first.error();assert.equal(c.state.kind,'error');assert.equal(f.pending.size,0)
+ c.play('あ','normal');const timed=f.utterances[1];assert.ok(f.pending.size===1);[...f.pending.values()][0].f();assert.equal(c.state.kind,'error');timed.end();assert.equal(c.state.kind,'error')
+ c.play('あ','normal');const stale=f.utterances[2];c.reset();assert.equal(c.state.kind,'ready');stale.start();assert.equal(c.state.kind,'ready')
+ f.fail();assert.equal(c.play('あ','normal'),false);assert.equal(c.state.kind,'error');assert.equal(c.busy,false)
+ assert.equal(audio.preferredJapaneseVoice([EN]),undefined);assert.equal(audio.preferredJapaneseVoice([EN,REMOTE,LOCAL]),LOCAL)
+ c.dispose()
+})
+
+test('device completion without confirmed onset is not a listening success; story mood and optional speaker mood compose per NPC',()=>{
+ const f=fakeSpeech([LOCAL]),c=f.controller;c.play('こんにちは','normal');f.utterances[0].end();assert.equal(c.state.kind,'error')
+ const phase='find-door',grumpy={npc:'mame',mood:'grumpy',phase},chat={npc:'tama',mood:'calm',phase}
+ assert.equal(q.mood(phase,'mame',grumpy,chat),'grumpy');assert.equal(q.mood(phase,'tama',grumpy,chat),'calm')
+ assert.equal(q.mood(phase,'tama',grumpy),'pleased');assert.equal(q.mood(phase,'mame',grumpy),'grumpy');c.dispose()
+})
+
+test('speech has a prompt onset watchdog and will not replace voice when native cancel fails',()=>{
+ const f=fakeSpeech([LOCAL]),c=f.controller;c.play('こんにちは','normal')
+ assert.equal([...f.pending.values()][0].ms,8000)
+ const old=f.utterances[0];old.start();assert.ok([...f.pending.values()][0].ms>=12000)
+ f.failCancel(true);assert.equal(c.play('ありがとう','normal'),false);assert.equal(c.state.kind,'cancel-error');assert.equal(f.utterances.length,1);assert.equal(c.busy,true)
+ old.end();assert.equal(c.state.kind,'cancel-error');c.stop();assert.equal(c.state.kind,'cancel-error')
+ f.failCancel(false);c.stop();assert.equal(c.state.kind,'stopped');assert.equal(c.busy,false)
+ c.play('ありがとう','normal');const delayed=f.utterances[1];[...f.pending.values()][0].f();assert.equal(c.state.kind,'error');delayed.start();assert.equal(c.state.kind,'error');c.dispose()
+})

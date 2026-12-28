@@ -136,3 +136,22 @@ dialog::backdrop{background:#254d4b80;backdrop-filter:blur(3px)}
  .conversation-body{padding:15px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+
+/* Optional authored chat and device-native speech are World-only. */
+#nearby-chat,.friend-chat{font-size:12px;font-weight:650;color:#385e66;line-height:1.45}
+.friend .friend-chat{font-size:11px;color:#385e66}
+.chat-caption{margin:9px 0 0;color:#365c65;font-size:12px;font-weight:750}
+.listen-first{margin:12px 0 8px;background:#e7f2ed;border:1px solid #d4e6df;border-radius:12px;padding:10px 12px;font-size:13px;color:#345b51}
+.listen-first p{margin-top:3px;font-size:12px}
+.dialogue-audio{padding:9px 11px;border:1px solid #dbe7e3;background:#f2f8f6;border-radius:13px;margin:8px 0;font-size:12px;color:#365b4f}
+.speech-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.speech-controls button{min-height:40px;font-size:12px;padding:7px 11px;border:1px solid #c7dbd3}
+.speech-controls .speech-listen{background:#dceee7;color:#27594d;font-weight:750}
+.speech-pace{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:650}
+.speech-pace select{font:inherit;min-height:40px;border:1px solid #c7dbd3;border-radius:10px;background:#fdfefe;color:#285b4d;padding:5px 7px}
+.speech-pace select:focus-visible{outline:3px solid #346b67;outline-offset:2px}
+#speech-status{margin-top:6px;font-size:12px;color:#365b4f;line-height:1.5}
+.dialogue-audio small{display:block;font-size:11px;color:#48675a;margin-top:3px}
+#reveal-transcript{margin:4px 0 8px;background:#e8f1fa;color:#3b5868;border-color:#cfdfe9}
+.optional-chat{width:100%;background:#e6f2ed;border-color:#c7dcd3;color:#315b50;margin-top:7px;text-align:center;font-size:13px}
+@media(max-width:390px){.dialogue-audio{padding:8px}.speech-controls{gap:5px}.speech-controls button{padding:6px 8px}.speech-pace select{padding:4px}.dialogue-audio small{font-size:10px}}
