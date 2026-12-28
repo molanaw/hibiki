@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Hibiki World — Interaction fixes
+- Reinforce the required mission sequence with visible next-step guidance and natural authored gate conversations for early Mame and both school doors. Add gentle sad/grumpy contextual moods with recovery, matching 3D poses, dialog avatars and text labels; no new persisted progress or punitive Japanese-answer feedback. Reset the camera orientation and held movement on World restart, even in the same zone. Close conversations synchronously, preventing stale native events from stealing newly focused editors or unpausing reopened dialogs; discard stale open conversations on browser back-forward cache restoration.
+- Refresh the town and classroom with neutral daylight, cleaner ivory/off-white paths and buildings, soft mint/sky/lavender accents and improved HUD tones, keeping the original cute mascots and readable signs.
 - Stabilize the real-keyboard browser acceptance route with bounded, bidirectional walking and settled save-coordinate checks after a deployment verification failure from overshooting Mame’s row. No gameplay or persistence changes.
 - Fix E shortcuts when HUD buttons, journal notes, or reduced-motion controls retain focus; preserve text entry, IME, browser shortcuts and held-key safety. E also works in text view.
 - Mame now opens a friendly conversation explaining the Tama prerequisite instead of silently ignoring early interactions. Status feedback appears beside the interaction prompt; the quest order and proximity rules are unchanged.

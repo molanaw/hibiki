@@ -82,15 +82,35 @@ with sync_playwright() as p:
    align_z(page,-2.1)
    assert abs(world_state(page)['position']['z']-.4)>1.95
    align_z(page,1.1);near_keys(page,['d'],'Mame')
+   assert 'Mission order' in page.locator('#nearby-order').inner_text() and 'Meet Tama' in page.locator('#nearby-order').inner_text()
    page.keyboard.press('e');gate_open=page.locator('#conversation[open]').count()==1
    print('Mame before Tama: dialog opened =',gate_open, 'notice =',page.locator('#notice').inner_text(),flush=True)
    if gate_open:
     assert 'Tama' in page.locator('#dialogue-feedback').inner_text()
     assert 'タマさん' in page.locator('#dialogue-jp').inner_text()
     assert 'Tama' in page.locator('#dialogue-en').text_content()
+    assert page.locator('#dialogue-mood').inner_text().lower()=='looks sad'
+    assert page.locator('#dialogue-face').is_visible()
     close(page)
-   phase(page,'orientation')
+   phase(page,'orientation');assert page.locator('#nearby-mood').inner_text().lower()=='looks sad'
+   assert page.locator('[data-npc="mame"] .mood-tag').inner_text()=='sad'
+   assert 'reaction' not in world_state(page) and world_state(page)['review']==[]
+   page.locator('#mode-text').click();assert page.locator('#nearby-mood').inner_text().lower()=='looks sad'
+   assert 'Meet Tama' in page.locator('#nearby-order').inner_text()
+   page.keyboard.press('e');page.locator('#conversation[open]').wait_for()
+   # Deterministic browser lifecycle event regression: retained DOM with an open
+   # gate modal must discard the stale portrait before resetting session flavor.
+   page.evaluate("()=>{window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))}")
+   assert not page.locator('#conversation[open]').count()
+   assert page.locator('#nearby-mood').inner_text().lower()=='looks worried';phase(page,'orientation')
+   assert 'Meet Tama' in page.locator('#nearby-order').inner_text()
+   page.keyboard.press('e');page.locator('#conversation[open]').wait_for()
+   assert page.locator('#dialogue-mood').inner_text().lower()=='looks sad';close(page)
+   page.reload(wait_until='domcontentloaded');page.locator('#text-map').wait_for()
+   assert page.locator('#nearby-mood').inner_text().lower()=='looks worried';phase(page,'orientation')
+   page.locator('#mode-3d').click();page.locator('canvas').wait_for(timeout=24000)
    page.on('dialog',lambda d:d.accept());page.locator('#restart').click()
+   assert world_state(page)['position']=={'x':0,'z':6.4,'yaw':0}
    page.locator('canvas').focus();near_keys(page,['w','a'],'Tama')
    page.keyboard.press('E');page.locator('#conversation[open]').wait_for();click_choice(page,'yes-school');close(page)
    phase(page,'help-mame');page.locator('canvas').focus();align_z(page,1.1);near_keys(page,['d'],'Mame')
@@ -120,8 +140,23 @@ with sync_playwright() as p:
    # There is currently no nonmodal text field in World; this protects future HUD inputs.
    page.evaluate("""()=>{const el=document.createElement('div');el.id='editing-probe';el.innerHTML='<input id="probe-input" type="text"><div id="probe-content" contenteditable="true"></div>';document.body.append(el)}""")
    for selector in ['#probe-input','#probe-content']:
-    page.locator(selector).focus();page.keyboard.press('e');assert not page.locator('#conversation[open]').count()
+    page.locator(selector).focus();assert page.locator(selector).evaluate('el=>document.activeElement===el')
+    page.keyboard.press('e');assert not page.locator('#conversation[open]').count(),(selector,page.evaluate('document.activeElement.id'))
     assert page.locator(selector).evaluate("el=>el.value??el.textContent")=='e'
+   # Exercise close and immediate new focus in a single browser task before
+   # the queued native close event can run (ordinary click, not app internals).
+   for method in ['#close-dialogue','#continue-dialogue']:
+    page.locator('#interact').focus();page.keyboard.press('e');page.locator('#conversation[open]').wait_for()
+    page.evaluate("""selector=>{document.querySelector(selector).click();document.querySelector('#probe-input').focus()}""",method)
+    page.wait_for_timeout(100);assert page.evaluate("document.activeElement.id==='probe-input'"),'stale close stole editor focus'
+    page.keyboard.press('e');assert not page.locator('#conversation[open]').count()
+   # Escape follows the native cancel path; a fresh E opens exactly one modal.
+   page.locator('#interact').focus();page.keyboard.press('e');page.locator('#conversation[open]').wait_for()
+   page.keyboard.press('Escape');assert not page.locator('#conversation[open]').count()
+   assert page.evaluate("document.activeElement.id==='interact'")
+   page.keyboard.press('e');page.locator('#conversation[open]').wait_for();page.wait_for_timeout(100)
+   assert page.locator('#conversation[open]').count()==1
+   page.keyboard.press('Escape');assert not page.locator('#conversation[open]').count()
    page.locator('#editing-probe').evaluate('el=>el.remove()')
    page.locator('canvas').focus();page.keyboard.down('d');page.keyboard.press('e');page.locator('#conversation[open]').wait_for();close(page)
    page.wait_for_timeout(1100);stopped=world_state(page)['position']
@@ -192,9 +227,13 @@ with sync_playwright() as p:
    near_keys(page,['a'],'Classroom A')
    page.keyboard.press('e');page.locator('#conversation[open]').wait_for()
    assert '左の教室' in page.locator('#dialogue-jp').inner_text();phase(page,'find-door')
+   assert 'not at you' in page.locator('#dialogue-feedback').inner_text()
+   assert page.locator('#dialogue-mood').inner_text().lower()=='mame looks grumpy' and page.locator('#dialogue-face').is_visible()
+   assert page.locator('[data-npc="mame"] .mood-tag').inner_text()=='grumpy'
    close(page);page.wait_for_timeout(200);page.locator('canvas').focus()
    near_keys(page,['d'],'Classroom B')
    page.keyboard.press('e');phase(page,'class-comprehension');assert world_state(page)['zone']=='classroom'
+   assert page.locator('[data-npc="mame"] .mood-tag').inner_text()=='happy'
    print('Both classroom doors reached by real 3D movement; wrong door retry and entry passed',flush=True)
    # Resume in the classroom, then demonstrate the same state in accessible text view.
    page.reload(wait_until='domcontentloaded',timeout=45000);page.locator('canvas').wait_for(timeout=25000);phase(page,'class-comprehension')
@@ -240,8 +279,31 @@ with sync_playwright() as p:
    page=ctx.new_page();page.set_default_timeout(12000);issues=[];optional_errors(page,issues)
    page.goto(url+'/world.html');page.locator('#text-map').wait_for(timeout=16000)
    assert 'same adventure' in page.locator('#notice').inner_text()
-   for target,choice in [('tama','yes-school'),('mame','help')]:
-    page.locator(f'[data-target="{target}"]').click();click_interact(page);click_choice(page,choice);close(page)
+   # Equivalent order gates and reactions in non-WebGL view: no bypass, clue or credit.
+   for target in ['door-a','door-b','mame']:
+    page.locator(f'[data-target="{target}"]').click()
+    assert 'Meet Tama' in page.locator('#nearby-order').inner_text();click_interact(page)
+    assert 'Meet Tama' in page.locator('#dialogue-feedback').inner_text();phase(page,'orientation')
+    assert world_state(page)['zone']=='town' and world_state(page)['review']==[]
+    if target=='mame':assert page.locator('#dialogue-mood').inner_text().lower()=='looks sad'
+    close(page)
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth+2')
+   page.locator('[data-target="tama"]').click();click_interact(page);click_choice(page,'yes-school');close(page)
+   assert page.locator('[data-npc="mame"] .mood-tag').inner_text()=='worried'
+   for target in ['door-a','door-b']:
+    page.locator(f'[data-target="{target}"]').click()
+    assert 'Help Mame' in page.locator('#nearby-order').inner_text();click_interact(page)
+    assert 'Help Mame' in page.locator('#dialogue-feedback').inner_text();phase(page,'help-mame')
+    assert world_state(page)['zone']=='town' and world_state(page)['review']==[];close(page)
+   page.locator('[data-target="mame"]').click();click_interact(page);click_choice(page,'leave')
+   assert page.locator('#dialogue-mood').inner_text().lower()=='looks worried';phase(page,'help-mame')
+   click_choice(page,'help');close(page);phase(page,'find-door')
+   page.locator('[data-target="door-a"]').click();click_interact(page)
+   assert 'not at you' in page.locator('#dialogue-feedback').inner_text()
+   assert page.locator('#dialogue-mood').inner_text().lower()=='mame looks grumpy' and page.locator('#dialogue-face').is_visible();close(page)
+   assert page.locator('[data-npc="mame"] .mood-tag').inner_text()=='grumpy';phase(page,'find-door')
+   page.locator('[data-target="mame"]').click();assert page.locator('#nearby-mood').inner_text().lower()=='looks grumpy'
+   click_interact(page);assert page.locator('#dialogue-mood').inner_text().lower()=='looks relieved';close(page)
    page.locator('[data-target="door-b"]').click();page.locator('#interact').click()
    page.locator('[data-target="sensei"]').click();click_interact(page)
    click_choice(page,'library-nine');click_choice(page,'arranged');close(page);phase(page,'complete')
